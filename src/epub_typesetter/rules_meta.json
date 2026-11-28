@@ -669,7 +669,7 @@
   "SEM-031": {
    "priority": "P0",
    "title": "注号与注文 id",
-   "description": "注号与注文 id：注号 `a` 的 id 是 `noteref-N`，注文 `li` 的 id 是 `note-N`，N 与注序号相同（全书流水号）；同一条注被多处引用时，第一处 `noteref-N`，之后 `noteref-N-2`、`noteref-N-3`，所有注号的 `href` 都指向同一个 `note-N`，回链只指第一处",
+   "description": "注号与注文 id：注号 `a` 的 id 是 `noteref-N`，注文开头回链 `a` 的 id 是 `note-N`，N 与注序号相同（全书流水号）；同一条注被多处引用时，第一处 `noteref-N`，之后 `noteref-N-2`、`noteref-N-3`，所有注号的 `href` 都指向同一个 `note-N`，回链只指第一处",
    "severity": "error",
    "fix_level": "auto",
    "spec": [
@@ -684,7 +684,7 @@
   "SEM-032": {
    "priority": "P1",
    "title": "尾注文件结构",
-   "description": "尾注文件结构：`endnotes.xhtml` 在 spine 最后，`body` 为 `backmatter`；只含一个 `section#endnotes[class=endnotes][epub:type=endnotes][role=doc-endnotes]`，内有标题与**一个** `ol`——全书连续编号，不按章分组，不加章名小标题，不拆多个 `ol`；`li` 上只写 `id`，不写已弃用的 `epub:type=\"endnote\"`、`role=\"doc-endnote\"`",
+   "description": "尾注文件结构：`endnotes.xhtml` 在 spine 最后，`body` 为 `backmatter`；只含一个 `section#endnotes[class=endnotes][epub:type=endnotes][role=doc-endnotes]`，内有标题与依次排列的 `p.endnote`（多段注带 `.endnote-cont` 续段）——全书连续编号，不按章分组，不加章名小标题；不写已弃用的 `epub:type=\"endnote\"`、`role=\"doc-endnote\"`（2026-11-28 起不再用 SE 的 `ol/li`，原因见 04 4.12.4.5）",
    "severity": "warning",
    "fix_level": "auto/suggest",
    "spec": [
@@ -693,19 +693,20 @@
     "04 4.1.4.7",
     "02 §7.2"
    ],
-   "hint": "把各章末的注释合成书末一个连续编号的列表，注文 li 不写 epub:type。"
+   "hint": "把各章末的注释合成书末连续编号的 p.endnote，开头编号即回链，不写 epub:type。"
   },
   "SEM-033": {
    "priority": "P1",
    "title": "注文块结构与回链位置",
-   "description": "注文块结构与回链位置：注文含多段、引文、诗歌、列表时保留块结构，不压成一个 `p`；每条注有且只有一个回链；注文最后一个块是 `p` 时，回链放在其末尾、前面恰好一个空格；最后一个块不是 `p` 时，回链单独放在一个新 `p` 里，作 `li` 的最后一个子元素",
+   "description": "注文块结构与回链位置：注文含多段、引文、诗歌时保留块结构，不压成一个 `p`（续段 `p.endnote-cont`/`blockquote.endnote-cont`）；每条注有且只有一个回链，就是 `p.endnote` 开头的编号链接，其后一个空格接注文；注文里不再出现原编号和段末 `↩`",
    "severity": "warning",
    "fix_level": "auto",
    "spec": [
+    "04 4.12.3.1",
     "04 4.12.3.3",
     "04 4.12.4.1–4.12.4.3"
    ],
-   "hint": "多块的注保留原来的段落结构，回链放在最后一段末尾，或另起一段。"
+   "hint": "多块的注保留原来的段落结构；编号链接放在第一段开头，作为唯一回链。"
   },
   "SEM-034": {
    "priority": "P1",

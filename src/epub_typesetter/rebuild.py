@@ -1582,25 +1582,40 @@ class Rebuilder:
         sec = etree.SubElement(body, X + 'section', {'id': 'endnotes', 'class': 'endnotes',
                                                      EPUB + 'type': 'endnotes', 'role': 'doc-endnotes'})
         etree.SubElement(sec, X + 'h2', {'id': 'endnotes-title', 'class': 'chapter-title'}).text = '注释'   # h1 只给书名页
-        ol = etree.SubElement(sec, X + 'ol')
+        # 每条注：<p class="endnote"><a id="note-N" class="backlink" href="…#noteref-N">N</a> 注文</p>，
+        # 多段注的后续块带 endnote-cont 紧跟其后。不用 SE 的 ol/li + 段末 ↩：Kindle（calibre 转的 AZW3）
+        # 弹窗找不到一条注的边界，会连下一条一起显示；亚马逊官方书的写法是「开头的注号即回链、弹窗目标」（04 §4.12）
         for num, b, ref_path in self.endnotes:
             self.cur_doc = b.doc
-            li = etree.SubElement(ol, X + 'li', {'id': f'note-{num}'})
-            p = etree.SubElement(li, X + 'p')
+            p = etree.SubElement(sec, X + 'p', {'class': 'endnote'})
+            back = _el('a', {'id': f'note-{num}', 'class': 'backlink', EPUB + 'type': 'backlink',
+                             'role': 'doc-backlink', 'aria-label': '返回正文',
+                             'href': f'{Book.relative(self.endnotes_path, ref_path)}#noteref-{num}'})
+            if self.an.vertical:                          # 竖排：编号横中横
+                etree.SubElement(back, X + 'span', {'class': 'tcy'}).text = str(num)
+            else:
+                back.text = str(num)
+            back.tail = ' '
+            p.append(back)
             body_src = copy.deepcopy(b.el)
-            # 注文整段包在指回原注号的链接里（<p id="fn1"><a href="#n1">注文</a></p>，注号是图片的书常见）：
-            # 链接拆掉、文字留下；回链由下面统一的 ↩ 提供
             ref_ids = {a.get('id') for a in self.an.noterefs.get(b.idx, []) if a.get('id')}
+
+            def is_label(a) -> bool:
+                """原注文开头的编号：「[1]」「①」等，或指回正文注号的纯数字（<a href="#back-4"><span class="tcy">4</span></a>）。"""
+                t = re.sub(r'\s+', '', ''.join(a.itertext())) or 'x'
+                return bool(NOTE_LABEL_RE.fullmatch(t)) or \
+                    ((a.get('href') or '').partition('#')[2] in ref_ids and re.fullmatch(r'\d{1,3}', t) is not None)
+            # 注文整段包在指回原注号的链接里（<p id="fn1"><a href="#n1">注文</a></p>，注号是图片的书常见）：
+            # 链接拆掉、文字留下；回链由开头的编号提供
             for a in list(body_src.iter(X + 'a')):
-                if (a.get('href') or '').partition('#')[2] in ref_ids and \
-                        not NOTE_LABEL_RE.fullmatch(re.sub(r'\s+', '', ''.join(a.itertext())) or 'x'):
+                if (a.get('href') or '').partition('#')[2] in ref_ids and not is_label(a):
                     _unwrap(a)
-            # 去掉原来的「[n]」回链（编号由 ol 自动生成）；几处注号共用一条注文时开头是「[1][2][3]」，都去掉
+            # 去掉原来的「[n]」回链（编号由上面统一生成）；几处注号共用一条注文时开头是「[1][2][3]」，都去掉
             for a in list(body_src.iter(X + 'a')):
                 before = (a.getparent().text or '') if a.getprevious() is None else (a.getprevious().tail or '')
                 if before.strip() and a is not next(body_src.iter(X + 'a')):
                     break                                  # 正文里的链接不动，只去开头那一串
-                if not NOTE_LABEL_RE.fullmatch(re.sub(r'\s+', '', ''.join(a.itertext())) or 'x'):
+                if not is_label(a):
                     break
                 tail = a.tail
                 parent = a.getparent()
@@ -1612,26 +1627,13 @@ class Rebuilder:
                     else:
                         parent.text = (parent.text or '') + tail
             self.inline(body_src, p, NOTE_LABEL_RE, sized=True)
-            last = p
             for nb in (x for x in self.an.blocks if x.role == 'note-cont' and x.group == b.idx):   # 多段注保留块结构
                 self.cur_doc = nb.doc
-                if nb.role == 'note-cont' and _local(nb.el.tag) == 'blockquote':
-                    last = etree.SubElement(li, X + 'blockquote')
-                    self.inline(nb.el, etree.SubElement(last, X + 'p'), sized=True)
+                if _local(nb.el.tag) == 'blockquote':
+                    q = etree.SubElement(sec, X + 'blockquote', {'class': 'endnote-cont'})
+                    self.inline(nb.el, etree.SubElement(q, X + 'p'), sized=True)
                 else:
-                    last = etree.SubElement(li, X + 'p')
-                    self.inline(nb.el, last, sized=True)
-            back = _el('a', {'class': 'backlink', EPUB + 'type': 'backlink', 'role': 'doc-backlink',
-                             'aria-label': '返回正文',
-                             'href': f'{Book.relative(self.endnotes_path, ref_path)}#noteref-{num}'}, '↩')
-            if last.tag == X + 'p':                       # 末块是段落：回链放段末，前面一个空格（SE 7.E）
-                if len(last):
-                    last[-1].tail = (last[-1].tail or '') + ' '
-                else:
-                    last.text = (last.text or '') + ' '
-                last.append(back)
-            else:                                        # 末块不是段落：回链单独成段
-                etree.SubElement(li, X + 'p').append(back)
+                    self.inline(nb.el, etree.SubElement(sec, X + 'p', {'class': 'endnote-cont'}), sized=True)
         return html
 
     def _book_title(self) -> str:

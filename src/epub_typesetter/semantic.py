@@ -95,6 +95,7 @@ class Analysis:
     noterefs: dict[int, list[etree._Element]]           # note 块序号 → 指向它的 <a>
     junk_docs: set[str]
     vertical: bool = False                              # 整本竖排（重建时要保留）
+    horizontal_docs: set[str] = field(default_factory=set)   # 竖排书里原本横排的文件（版权页等）
     units: dict[int, dict] = field(default_factory=dict)   # 成组结构：编号 → {kind, level(A/B), …}
     alt_text: dict[str, str] = field(default_factory=dict)  # 用户采纳的图片描述：图片键 → alt
     suggestions: list[dict] = field(default_factory=list)  # 只给建议、不自动改的识别结果（C 级，04 各节「识别信号」）
@@ -150,6 +151,68 @@ def is_vertical(book: Book) -> bool:
                 if re.fullmatch(r'(html|body)(\s*,\s*(html|body))*', sel) and re.search(r'writing-mode\s*:\s*vertical', body):
                     return True
     return False
+
+
+def horizontal_docs(book: Book) -> set[str]:
+    """竖排书里原本横排的文件（《13·67》的版权页：只链接不设竖排的样式表、<html class="hltr">）。
+    按每个文件自己链接的样式表（含 @import）里 html/body 及其 class 的 writing-mode 计算；
+    body 上没设就继承 html；都没设是横排（CSS 默认）。"""
+    sheets: dict[str, list] = {}
+
+    def rules(path: str, seen: tuple = ()) -> list:
+        """样式表里设 writing-mode 的规则：[(选择器, 方向)]，按出现顺序，@import 的先展开。"""
+        if path in sheets:
+            return sheets[path]
+        out = []
+        if path in book.files and path not in seen:
+            css = book.files[path].decode('utf-8', 'replace')
+            for r in tinycss2.parse_stylesheet(css, skip_whitespace=True, skip_comments=True):
+                if r.type == 'at-rule' and r.lower_at_keyword == 'import':
+                    m = re.search(r'["\']([^"\']+)["\']|url\(\s*["\']?([^"\')]+)', tinycss2.serialize(r.prelude))
+                    if m:
+                        out += rules(Book.resolve(path, m.group(1) or m.group(2)), seen + (path,))
+                elif r.type == 'qualified-rule':
+                    m = re.findall(r'(?:^|;|\s)(?:-epub-|-webkit-)?writing-mode\s*:\s*([a-z-]+)', tinycss2.serialize(r.content).lower())
+                    if m:
+                        for sel in tinycss2.serialize(r.prelude).lower().split(','):
+                            out.append((sel.strip(), m[-1]))
+        sheets[path] = out
+        return out
+
+    def mode(tag: str, classes: set, rs: list) -> str | None:
+        best, spec = None, -1
+        for sel, val in rs:
+            m = re.fullmatch(r'([a-z]*)((?:\.[\w-]+)*)', sel)
+            if not m or (m.group(1) and m.group(1) != tag):
+                continue
+            cls = set(m.group(2).split('.')[1:])
+            if not (m.group(1) or cls) or not cls <= classes:
+                continue
+            s = (1 if m.group(1) else 0) + 10 * len(cls)
+            if s >= spec:
+                best, spec = val, s
+        return best
+
+    out = set()
+    for it in book.spine_items():
+        if it.path not in book.files:
+            continue
+        try:
+            root = book.tree(it.path).getroot()
+        except etree.XMLSyntaxError:
+            continue
+        rs = []
+        for link in root.iter(X + 'link'):
+            if 'stylesheet' in (link.get('rel') or '') and link.get('href'):
+                rs += rules(Book.resolve(it.path, link.get('href')))
+        body = root.find(X + 'body')
+        if body is None or not squash(''.join(body.itertext())):
+            continue                                   # 只有图的页（固定版式扉页常不链样式表）：横竖排看不出，随全书
+        html_mode = mode('html', set((root.get('class') or '').split()), rs)
+        body_mode = mode('body', set((body.get('class') or '').split()), rs) if body is not None else None
+        if not (body_mode or html_mode or 'horizontal').startswith('vertical'):
+            out.add(it.path)
+    return out
 
 
 def _style_of(el, classes: dict) -> dict[str, str]:
@@ -885,6 +948,8 @@ def analyze(book: Book, decisions: dict | None = None) -> Analysis:
     apply_block_roles(blocks, decisions.get('heads') or {}, decisions.get('matter') or {})
     apply_titles(blocks, decisions.get('titles') or {})
     an = Analysis(blocks, toc, noterefs, junk_docs, is_vertical(book))
+    if an.vertical:
+        an.horizontal_docs = horizontal_docs(book)
     an.alt_text = {k: v for k, v in (decisions.get('alts') or {}).items() if isinstance(v, str)}
     an.drop = {k for k, v in (decisions.get('drop') or {}).items() if v is True}
     # 9) 成组结构：诗歌、书信、列表、条文、插图目录、表题表注、术语表（structures.py），再按用户取舍

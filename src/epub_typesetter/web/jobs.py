@@ -226,6 +226,8 @@ def decision_stats(pid: str, decisions: dict) -> dict:
         m += (llm.get('heads') or {}).get(k, {}).get('kind') == v
     for k, v in (decisions.get('matter') or {}).items():
         m += (llm.get('heads') or {}).get(k, {}).get('matter') == v
+    for k, v in (decisions.get('titles') or {}).items():      # 采纳的大模型建议名称
+        m += (llm.get('heads') or {}).get(k, {}).get('title') == v
     m += sum(1 for k in (decisions.get('alts') or {}) if k in (llm.get('alts') or {}))
     return {'total': n, 'llm': m}
 

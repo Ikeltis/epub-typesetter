@@ -169,6 +169,22 @@ def test_heads_task_uses_heavy_model(tmp_path):
     assert list(out['heads'].values()) == [{'kind': 'chapter', 'matter': 'preface', 'confidence': .9, 'reason': '序言'}]
 
 
+def test_heads_task_suggests_titles_for_odd_headings(tmp_path):
+    """原书章号笔误（《你我本无缘》第 34–36 章都写成「第35章」）：程序在清单里标 ⚠，大模型可给建议名称；
+    建议和原文一样的不保存。"""
+    c1 = ''.join(f'<h1>{t}</h1><p>正文。</p>' for t in ('第33章', '第35章', '第35章', '第36章'))
+    rep = optimize(Book.load(make_epub({'OEBPS/Text/c1.xhtml': XHTML11.format(title='一', body=c1)})))
+    llm = fake_llm(tmp_path, lambda kw: {'changes': [
+        {'n': 2, 'kind': 'chapter', 'title': '第34章', 'confidence': .8, 'reason': '章号笔误'},
+        {'n': 3, 'kind': 'chapter', 'title': '第35章', 'confidence': .6, 'reason': '保持'}]})
+    out = tasks.run(llm, rep.analysis, rep.rebuild.head_kind, {'heads'})
+    prompt = llm.client.messages.calls[0]['messages'][0]['content']
+    assert '2. [chapter] 第35章' in prompt and '⚠章号不连续（上一个是第33章）' in prompt
+    assert '⚠与上一个同级标题同名' in prompt
+    got = list(out['heads'].values())
+    assert got[0]['title'] == '第34章' and 'title' not in got[1]
+
+
 def test_alt_drafts_and_adoption(tmp_path):
     from PIL import Image
     import io

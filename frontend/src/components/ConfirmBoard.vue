@@ -82,8 +82,14 @@ const headKind = (h) => d.value.heads[h.key] ?? h.kind
 const headMatter = (h) => d.value.matter[h.key] ?? h.matter
 function setHead(h, v) { if (v === h.kind && !h.decided) delete d.value.heads[h.key]; else d.value.heads[h.key] = v }
 function setMatter(h, v) { if (v === h.matter && !h.decided_matter) delete d.value.matter[h.key]; else d.value.matter[h.key] = v }
-const headDiffers = (h) => h.llm && (h.llm.kind !== headKind(h) || (h.llm.matter || '') !== (headMatter(h) || ''))
-function adoptHead(h) { if (h.llm) { setHead(h, h.llm.kind); if (h.llm.matter || headMatter(h)) setMatter(h, h.llm.matter || '') } }
+const headDiffers = (h) => h.llm && (h.llm.kind !== headKind(h) || (h.llm.matter || '') !== (headMatter(h) || '')
+  || (h.llm.title && h.llm.title !== titleOf(h)))
+function adoptHead(h) {
+  if (!h.llm) return
+  setHead(h, h.llm.kind)
+  if (h.llm.matter || headMatter(h)) setMatter(h, h.llm.matter || '')
+  if (h.llm.title) setTitle(h, h.llm.title)   // 大模型建议的名称（原书章号笔误、标题里的无意义文字）
+}
 const showHeads = ref(false)
 const HEAD_PAGE = 600                        // 一次渲染的标题行数（每行有输入框和下拉框，长篇连载可达上千章）
 const headLimit = ref(HEAD_PAGE)
@@ -267,6 +273,7 @@ function adoptAll(min = 0.8) {
         <td v-if="data.llm" class="small llm-cell">
           <template v-if="h.llm">
             {{ headLabel(h.llm.kind) }}<template v-if="h.llm.matter"> · {{ matterLabel(h.llm.matter) }}</template>
+            <template v-if="h.llm.title"> · 建议改名「{{ h.llm.title }}」</template>
             <span class="muted">{{ pct(h.llm.confidence) }}</span>
             <button v-if="headDiffers(h)" class="link" @click="adoptHead(h)">采纳</button>
             <div class="muted reason">{{ h.llm.reason }}</div>

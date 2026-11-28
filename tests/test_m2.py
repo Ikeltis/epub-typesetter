@@ -186,6 +186,7 @@ def test_image_title_pages_from_inbook_toc_become_parts():
     assert spine[:4] == ['cover.xhtml', 'front.xhtml', 'part01.xhtml', 'chapter01.xhtml'], spine   # 两张整页图合成一页 front
     front = out.files[next(p for p in out.files if p.endswith('front.xhtml'))].decode()
     assert 'title.jpg' in front and 'map.jpg' in front
+    assert '<title>插图</title>' in front and 'aria-label="插图"' in front   # 无标题页的页名（04 4.2.3.5）
     part2 = out.files[next(p for p in out.files if p.endswith('part02.xhtml'))].decode()
     assert re.search(r'<h2 class="part-title"[^>]*><svg [^>]*aria-label="２　乙篇　Second"', part2), part2
     ch3 = out.files[next(p for p in out.files if p.endswith('chapter03.xhtml'))].decode()
@@ -199,6 +200,7 @@ def test_image_title_pages_from_inbook_toc_become_parts():
     assert spine[-1] == 'copyright.xhtml', spine
     cp = out.files[next(p for p in out.files if p.endswith('copyright.xhtml'))].decode()
     assert 'epub:type="copyright-page"' in cp and '發行所' in cp
+    assert '<title>版权页</title>' in cp and 'aria-label="版权页"' in cp
     assert '發行所' not in out.files[next(p for p in out.files if p.endswith('chapter06.xhtml'))].decode()
 
 
@@ -222,6 +224,31 @@ def test_vertical_endnote_number_not_doubled():
     notes = next(out.files[p].decode() for p in out.files if p.endswith('endnotes.xhtml'))
     note = re.search(r'<p class="endnote">.*?</p>', notes, re.S).group(0)
     assert re.search(r'<a id="note-1"[^>]*><span class="tcy">1</span></a> 目前香港警察職級由低至高。</p>', note), note
+
+
+def test_vertical_book_keeps_horizontal_page():
+    """竖排书里原本横排的页（《13·67》版权页：只链不设竖排的样式表、<html class="hltr">）照原书横排。"""
+    opf = OPF2.replace('<item id="cover-img"',
+                       '<item id="v" href="Styles/v.css" media-type="text/css"/>'
+                       '<item id="h" href="Styles/h.css" media-type="text/css"/><item id="cover-img"')
+
+    def doc(css, cls, body):
+        return ('<?xml version="1.0" encoding="utf-8"?><html xmlns="http://www.w3.org/1999/xhtml"'
+                f'{cls}><head><title>t</title><link rel="stylesheet" href="../Styles/{css}"/></head><body>{body}</body></html>')
+    b = Book.load(make_epub({
+        'OEBPS/content.opf': opf,
+        'OEBPS/Styles/v.css': 'body { -epub-writing-mode: vertical-rl; }',
+        'OEBPS/Styles/h.css': 'html, .hltr { -epub-writing-mode: horizontal-tb; }',
+        'OEBPS/Text/c1.xhtml': doc('v.css', '', '<h1>第一章</h1>' + '<p>正文一，正文正文。</p>' * 3),
+        'OEBPS/Text/c2.xhtml': doc('h.css', ' class="hltr"', '<h1>第二章</h1><p>發行所：某某出版社</p>')}))
+    rep = optimize(b)
+    assert rep.analysis.vertical
+    out = Book.load(b.to_bytes())
+    html = {posixpath.basename(it.path): re.search(rb'<html[^>]*>', out.files[it.path]).group(0)
+            for it in out.spine_items()}
+    assert b'class="horizontal"' in html['chapter02.xhtml'] and b'horizontal' not in html['chapter01.xhtml'], html
+    css = next(out.files[p] for p in out.files if p.endswith('typesetter.css'))
+    assert b'html.horizontal{' in css
 
 
 def test_vertical_tcy_kept():

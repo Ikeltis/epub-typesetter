@@ -1,6 +1,7 @@
 /* 竖排追加样式：guide/04 T19。原书整本竖排时追加在主题样式表之后。 */
 /* tpl:vertical */
 html{ -epub-writing-mode:vertical-rl; -webkit-writing-mode:vertical-rl; writing-mode:vertical-rl; }
+html.horizontal{ -epub-writing-mode:horizontal-tb; -webkit-writing-mode:horizontal-tb; writing-mode:horizontal-tb; }   /* 原书横排的页（版权页） */
 body{ text-orientation:mixed; }
 .tcy{ -webkit-text-combine:horizontal; text-combine-upright:all; }       /* 横中横：2–4 位数字 */
 /* 物理 margin/padding 改逻辑属性：块方向=水平（右→左），行方向=垂直（上→下） */

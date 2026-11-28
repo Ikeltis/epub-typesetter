@@ -166,8 +166,8 @@ def test_vertical_endnote_number_not_doubled():
     assert re.search(r'<a id="note-1"[^>]*><span class="tcy">1</span></a> 目前香港警察職級由低至高。</p>', note), note
 
 
-def test_vertical_tcy_kept_and_svg_image_unwrapped():
-    """日系竖排书：横中横 span 要留；整页图的 <svg><image/></svg> 壳要换成 <img>（Send to Kindle 见 SVG 报 E016）。"""
+def test_vertical_tcy_kept():
+    """日系竖排书：横中横 span 要留（之前被当作无语义 span 拆掉，数字在竖排里侧躺）。"""
     css = ('body { -epub-writing-mode: vertical-rl; }\n'
            '.tcy { -webkit-text-combine: horizontal; text-combine-upright: all; }')
     opf = make_epub.__globals__['OPF2'].replace(
@@ -175,19 +175,13 @@ def test_vertical_tcy_kept_and_svg_image_unwrapped():
     chap = ('<?xml version="1.0" encoding="utf-8"?><html xmlns="http://www.w3.org/1999/xhtml"><head><title>c</title>'
             '<link rel="stylesheet" href="../Styles/s.css"/></head><body><h1>第一章</h1>'
             + '<p>一九七六年四月，政府工商署<span class="tcy">48</span>號文件。正文正文正文。</p>' * 3 +
-            '<div><svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" '
-            'width="100%" height="100%" viewBox="0 0 1480 2100"><image width="1480" height="2100" '
-            'xlink:href="../Images/cover.jpg"/></svg></div>'
-            + '<p>後文正文正文正文正文正文。</p>' * 3 + '</body></html>')
+            '<p>後文正文正文正文正文正文。</p>' * 3 + '</body></html>')
     b = Book.load(make_epub({'OEBPS/content.opf': opf, 'OEBPS/Styles/s.css': css, 'OEBPS/Text/c1.xhtml': chap}))
     rep = optimize(b)
     assert rep.analysis.vertical
     out = Book.load(b.to_bytes())
     body = b''.join(out.files[it.path] for it in out.spine_items())
     assert body.count(b'class="tcy"') == 3
-    assert b'<svg' not in body
-    assert re.search(rb'<img [^>]*src="[^"]*cover\.jpg"', body)
-    assert b'svg' not in out.files[out.opf_path]          # manifest 不再带 properties="svg"
 
 
 def test_semantic_inline_styles_and_glyph_images_kept():

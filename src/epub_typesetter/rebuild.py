@@ -114,9 +114,8 @@ def template_css(name: str, n: int | None = None) -> str:
     return '\n'.join(ln for ln in css.splitlines() if '{N' not in ln)
 
 
-XLINK_HREF = '{http://www.w3.org/1999/xlink}href'
 IMG_ATTRS = {'src', 'alt', 'title', 'id', 'lang', XML_LANG, EPUB + 'type', 'role', 'width', 'height',
-             'viewBox', 'preserveAspectRatio', XLINK_HREF, 'href'}
+             'viewBox', 'preserveAspectRatio', '{http://www.w3.org/1999/xlink}href', 'href'}
 
 
 def _clean_media(e: etree._Element) -> None:
@@ -715,20 +714,6 @@ class Rebuilder:
         return any(st.get(k, 'none') not in ('none', '') for k in
                    ('text-combine-upright', '-webkit-text-combine', '-epub-text-combine', 'text-combine-horizontal'))
 
-    def _svg_as_img(self, svg) -> etree._Element | None:
-        """只包一张位图的 SVG（原书固定版式整页图的常见写法）→ 普通 <img>。
-        Send to Kindle 见到 SVG 就整本退回「保留原版式」（E016，字号不可调），流式成品不该带这种壳。"""
-        parts = [d for d in svg.iter() if isinstance(d.tag, str) and d is not svg]
-        imgs = [d for d in parts if _local(d.tag) == 'image']
-        if len(imgs) != 1 or any(_local(d.tag) not in ('image', 'title', 'desc', 'g') for d in parts):
-            return None
-        href = imgs[0].get(XLINK_HREF) or imgs[0].get('href')
-        src = self._href(href) if href else None
-        if not src:
-            return None
-        title = next((squash(''.join(d.itertext())) for d in parts if _local(d.tag) == 'title'), '')
-        return _el('img', {'src': src, 'alt': title})
-
     def _is_glyph(self, img) -> bool:
         """嵌在文字里的小图（图片字、生僻字、版本标记）：原样式限定 ≤2em，或原图高 ≤64px。"""
         h = _style_of(img, self.classes).get('height', '')
@@ -805,9 +790,6 @@ class Rebuilder:
                 return
             if ch.get('id') and not (tag in KEEP_INLINE and tag != 'span'):
                 d.append(_el('span', {'id': ch.get('id')}))
-            if tag == 'svg' and (img := self._svg_as_img(ch)) is not None:
-                d.append(img)
-                return
             if tag in ('img', 'svg'):
                 glyph =tag == 'img' and has_text and self._is_glyph(ch)
                 e = copy.deepcopy(ch)
@@ -1141,10 +1123,7 @@ class Rebuilder:
                 fig = _el('figure', {'id': self.target_ids.get(b.idx)})
                 self._anchors(b, fig)
                 for img in b.el.iter():
-                    if isinstance(img.tag, str) and _local(img.tag) == 'svg' and \
-                            (e := self._svg_as_img(img)) is not None:
-                        fig.append(e)
-                    elif isinstance(img.tag, str) and _local(img.tag) in ('img', 'svg'):
+                    if isinstance(img.tag, str) and _local(img.tag) in ('img', 'svg'):
                         e = copy.deepcopy(img)
                         e.tail = None
                         _clean_media(e)
@@ -1196,11 +1175,6 @@ class Rebuilder:
                     for o, c in zip(b.el.iter(), e.iter()):
                         if id(o) in self.alt_for:
                             c.set('alt', self.alt_for[id(o)])
-                for s in list(e.iter('{http://www.w3.org/2000/svg}svg')):   # 先于链接改写：_svg_as_img 自己改写 href
-                    img = self._svg_as_img(s)
-                    if img is not None and s.getparent() is not None:
-                        img.tail = s.tail
-                        s.getparent().replace(s, img)
                 for d in e.iter():
                     if isinstance(d.tag, str):
                         if _local(d.tag) in ('img', 'image'):

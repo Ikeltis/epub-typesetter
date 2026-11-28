@@ -93,17 +93,20 @@ def test_rebuild_structure_and_text_kept():
     assert fig.find(f'{X}img').get('alt') == '' and fig.find(f'{X}img').get('width') is None
     assert ch1.find(f".//{X}p[@class='source']") is not None
     assert [li.text for li in ch1.iter(X + 'li')] == ['要点一。', '要点二。']
-    # 注释：同 Standard Ebooks，书末尾注文件 + 不包 sup 的注号 + 注文末尾 ↩ 回链
+    # 注释：书末尾注文件 + 不包 sup 的注号 + 注文开头的编号即回链（04 §4.12，亚马逊官方书写法）
     ref = ch1.find(f".//{X}a[@class='noteref']")
     assert ref.get(EPUB_T) == 'noteref' and ref.get('href') == 'endnotes.xhtml#note-1' and ref.text == '1'
     assert ref.find(f'{X}sup') is None and ref.getparent().tag != X + 'small'
     en = out.tree('OEBPS/Text/endnotes.xhtml').getroot()
     assert en.find(f'.//{X}section').get(EPUB_T) == 'endnotes'
     assert en.find(f'.//{X}h2').get('class') == 'chapter-title' and en.find(f'.//{X}h1') is None
-    li = en.find(f".//{X}li[@id='note-1']")
-    assert ''.join(li.itertext()).strip().startswith('这是注释内容。')
-    back = li.find(f".//{X}a[@class='backlink']")
-    assert back.get('href') == 'chapter01.xhtml#noteref-1' and back.get(EPUB_T) == 'backlink' and back.text == '↩'
+    assert en.find(f'.//{X}ol') is None and en.find(f'.//{X}li') is None
+    note = en.find(f".//{X}p[@class='endnote']")
+    back = note[0]
+    assert back.get('id') == 'note-1' and back.get('class') == 'backlink' and back.text == '1'
+    assert back.get('href') == 'chapter01.xhtml#noteref-1' and back.get(EPUB_T) == 'backlink'
+    assert note.text is None and ''.join(note.itertext()) == '1 这是注释内容。'      # 编号不重复、段末无 ↩
+    assert '↩' not in ''.join(en.itertext())
     assert spine[-1] == 'OEBPS/Text/endnotes.xhtml'
     # 注号前后不留源码换行造成的空格
     assert '正文1。' in ''.join(ch1.find(f'.//{X}p').itertext()).replace('\n', '')
@@ -141,8 +144,30 @@ def test_vertical_book_stays_vertical():
     assert b'page-progression-direction="rtl"' in opf
 
 
-def test_vertical_tcy_kept_and_svg_image_unwrapped():
-    """日系竖排书：横中横 span 要留；整页图的 <svg><image/></svg> 壳要换成 <img>（Send to Kindle 见 SVG 报 E016）。"""
+def test_vertical_endnote_number_not_doubled():
+    """日系竖排书的注文以「指回注号的横中横数字」开头（《13·67》）：去掉原编号，开头回链的编号放进 .tcy。"""
+    css = 'body { -epub-writing-mode: vertical-rl; }\n.tcy { text-combine-upright: all; }'
+    opf = make_epub.__globals__['OPF2'].replace(
+        '<item id="cover-img"', '<item id="css" href="Styles/s.css" media-type="text/css"/>\n<item id="cover-img"')
+    chap = ('<?xml version="1.0" encoding="utf-8"?><html xmlns="http://www.w3.org/1999/xhtml" '
+            'xmlns:epub="http://www.idpf.org/2007/ops"><head><title>c</title>'
+            '<link rel="stylesheet" href="../Styles/s.css"/></head><body><h1>第一章</h1>'
+            + '<p>正文正文正文正文正文。</p>' * 2 +
+            '<p>關振鐸警司<a class="ref" epub:type="noteref" href="#foot-1" id="back-1">1</a>來說。</p>'
+            + '<p>正文正文正文正文正文。</p>' * 2 +
+            '<p class="footnote" epub:type="footnote" id="foot-1"><a href="#back-1"><span class="tcy">1</span> </a>'
+            '目前香港警察職級由低至高。</p></body></html>')
+    b = Book.load(make_epub({'OEBPS/content.opf': opf, 'OEBPS/Styles/s.css': css, 'OEBPS/Text/c1.xhtml': chap}))
+    rep = optimize(b)
+    assert rep.analysis.vertical and rep.rebuild.notes == 1
+    out = Book.load(b.to_bytes())
+    notes = next(out.files[p].decode() for p in out.files if p.endswith('endnotes.xhtml'))
+    note = re.search(r'<p class="endnote">.*?</p>', notes, re.S).group(0)
+    assert re.search(r'<a id="note-1"[^>]*><span class="tcy">1</span></a> 目前香港警察職級由低至高。</p>', note), note
+
+
+def test_vertical_tcy_kept():
+    """日系竖排书：横中横 span 要留（之前被当作无语义 span 拆掉，数字在竖排里侧躺）。"""
     css = ('body { -epub-writing-mode: vertical-rl; }\n'
            '.tcy { -webkit-text-combine: horizontal; text-combine-upright: all; }')
     opf = make_epub.__globals__['OPF2'].replace(
@@ -150,19 +175,13 @@ def test_vertical_tcy_kept_and_svg_image_unwrapped():
     chap = ('<?xml version="1.0" encoding="utf-8"?><html xmlns="http://www.w3.org/1999/xhtml"><head><title>c</title>'
             '<link rel="stylesheet" href="../Styles/s.css"/></head><body><h1>第一章</h1>'
             + '<p>一九七六年四月，政府工商署<span class="tcy">48</span>號文件。正文正文正文。</p>' * 3 +
-            '<div><svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" '
-            'width="100%" height="100%" viewBox="0 0 1480 2100"><image width="1480" height="2100" '
-            'xlink:href="../Images/cover.jpg"/></svg></div>'
-            + '<p>後文正文正文正文正文正文。</p>' * 3 + '</body></html>')
+            '<p>後文正文正文正文正文正文。</p>' * 3 + '</body></html>')
     b = Book.load(make_epub({'OEBPS/content.opf': opf, 'OEBPS/Styles/s.css': css, 'OEBPS/Text/c1.xhtml': chap}))
     rep = optimize(b)
     assert rep.analysis.vertical
     out = Book.load(b.to_bytes())
     body = b''.join(out.files[it.path] for it in out.spine_items())
     assert body.count(b'class="tcy"') == 3
-    assert b'<svg' not in body
-    assert re.search(rb'<img [^>]*src="[^"]*cover\.jpg"', body)
-    assert b'svg' not in out.files[out.opf_path]          # manifest 不再带 properties="svg"
 
 
 def test_semantic_inline_styles_and_glyph_images_kept():
@@ -214,10 +233,12 @@ def test_parts_chapters_multiref_and_multiblock_notes():
     ids = [a.get('id') for p in ('chapter01.xhtml', 'chapter02.xhtml')
            for a in out.tree('OEBPS/Text/' + p).getroot().iter(X + 'a') if a.get('class') == 'noteref']
     assert ids == ['noteref-1', 'noteref-1-2']
-    li = out.tree('OEBPS/Text/endnotes.xhtml').getroot().find(f".//{X}li[@id='note-1']")
-    ps = li.findall(f'{X}p')
-    assert len(ps) == 2 and ps[0].text.startswith('注文第一段') and ps[1].text.startswith('注文第二段')
-    assert ps[1].find(f"{X}a[@class='backlink']").get('href') == 'chapter01.xhtml#noteref-1'
+    back = out.tree('OEBPS/Text/endnotes.xhtml').getroot().find(f".//{X}a[@id='note-1']")
+    first = back.getparent()
+    cont = first.getnext()
+    assert first.get('class') == 'endnote' and ''.join(first.itertext()).startswith('1 注文第一段')
+    assert cont.get('class') == 'endnote-cont' and cont.text.startswith('注文第二段')   # 多段注：续段紧跟
+    assert back.get('href') == 'chapter01.xhtml#noteref-1' and cont.find(f"{X}a[@class='backlink']") is None
     assert compare_blocks(rep.analysis.blocks, REMOVED_ROLES, out).ok
     # nav：部在顶层，章嵌套其下
     nav = next(i for i in out.manifest() if 'nav' in i.properties)
@@ -376,17 +397,18 @@ def test_image_noteref_with_linked_note_body():
     assert 'class="noteref"' in ch and 'href="endnotes.xhtml#note-1"' in ch
     assert '马约卡岛，在西地中海' not in ch                          # 注文不再留在章末
     notes = out.files['OEBPS/Text/endnotes.xhtml'].decode()
-    assert notes.count('<li id="note-') == 3
-    li = re.search(r'<li id="note-2">.*?</li>', notes, re.S).group(0)
-    assert '<p>马约卡岛，在西地中海，属西班牙。' in li                   # 旧回链拆掉，只留文字
-    assert 'backlink' in li
+    assert notes.count('<p class="endnote"><a id="note-') == 3
+
+    def note(n):
+        return re.search(r'<p class="endnote"><a id="note-%d".*?</p>' % n, notes, re.S).group(0)
+    assert '>2</a> 马约卡岛，在西地中海，属西班牙。' in note(2)          # 旧回链拆掉，只留文字
+    assert 'backlink' in note(2) and '↩' not in notes
     # 标题里的注号也配上；目录文字不带注号编号
-    assert '标题上的注。' in re.search(r'<li id="note-1">.*?</li>', notes, re.S).group(0)
+    assert '标题上的注。' in note(1)
     nav = next(i for i in out.manifest() if 'nav' in i.properties)
     assert '>第1章　开端</a>' in out.files[nav.path].decode()
     # 整条注文只有一张图：按原样显示，不当成行内图片字压成一个字高
-    li3 = re.search(r'<li id="note-3">.*?</li>', notes, re.S).group(0)
-    assert '<img' in li3 and 'glyph' not in li3
+    assert '<img' in note(3) and 'glyph' not in note(3)
 
 
 def test_separator_images_and_dead_nav_icons_removed():

@@ -117,11 +117,11 @@ p.page-break, .page-break{ page-break-before:always; break-before:page; }   /* �
 /* tpl:notes */
 a.noteref{ font-size:.75em; line-height:0; vertical-align:super; font-style:normal; font-weight:normal;
 	text-decoration:none; padding:0 .1em; }
-section.endnotes > ol{ margin:1em 0; padding-left:2.5em; }
-section.endnotes > ol > li{ margin:1em 0; font-size:.9em; line-height:1.6; }
-section.endnotes li p{ margin:.3em 0; text-indent:0; text-align:justify; }
-section.endnotes li blockquote{ margin:.5em 0 .5em 1em; }
-a.backlink{ text-decoration:none; padding:0 .2em; }
+section.endnotes p.endnote{ margin:1em 0 .3em; font-size:.9em; line-height:1.6; text-indent:0; text-align:justify; }
+section.endnotes p.endnote-cont{ margin:.3em 0 .3em 1.5em; font-size:.9em; line-height:1.6; text-indent:0; text-align:justify; }
+section.endnotes blockquote.endnote-cont{ margin:.5em 0 .5em 2.5em; font-size:.9em; }
+section.endnotes blockquote.endnote-cont p{ margin:.3em 0; text-indent:0; }
+a.backlink{ text-decoration:none; font-weight:bold; padding:0 .3em 0 0; }   /* 开头的编号即回链（4.12.4.1） */
 
 /* ===== 10. 本工具重建时用到的增量类 ===== */
 p.source{ margin:.2em 0 1em; font-size:.85em; line-height:1.5; text-indent:0; text-align:left; }  /* 图表资料来源 */

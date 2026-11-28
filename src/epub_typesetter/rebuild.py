@@ -507,6 +507,12 @@ class Rebuilder:
             out = self.head_out.get(b.idx) if b.role == 'heading' else None
             unit = self.an.units.get(b.unit) if b.unit >= 0 else None
             page = unit['kind'] if unit and (unit['kind'] == 'dedication' or unit.get('page')) else ''
+            if b.attrs.get('own_page') and out is None and not page and cur is not None and cur.blocks:
+                # 原书目录里单列的无标题页（书末的版权页）：另起一页，不并进前一章末尾
+                cur = Chapter('', kind='front')
+                chapters.append(cur)
+                cur.blocks.append(b)
+                continue
             if page and (cur is None or cur.unit != b.unit):
                 cur = Chapter('', kind='page', epub_type=page, role=f'doc-{page}', page=page, unit=b.unit)
                 chapters.append(cur)

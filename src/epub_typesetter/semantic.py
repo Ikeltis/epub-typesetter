@@ -585,6 +585,16 @@ def analyze(book: Book, decisions: dict | None = None) -> Analysis:
     if page_toc:
         label_headings(page_toc, '书内目录项')
 
+    # 2c) 目录里单列的版权页（多在书末，前面没有标题）：从该文件开头另起一页、标版权页；
+    #     否则会并进前一章（《13·67》的版权页并进了「後記．解說」末尾）
+    for (doc, frag), label in list(toc.items()) + list(page_toc.items()):
+        if frag or not re.match(r'^(版权|版權|copyright)', _norm(label), re.I):
+            continue
+        first = first_block_of_doc.get(doc)
+        if first is not None and first.role not in ('heading', 'toc', 'cover'):
+            first.attrs['own_page'] = True
+            first.attrs.setdefault('matter', 'copyright')
+
     # 3) 「第一回」单独一个标题、紧挨着章名标题：合并成一个（04 §4.3，08 决策 D1）
     for b in blocks:
         if b.role != 'heading' or b.merged >= 0:

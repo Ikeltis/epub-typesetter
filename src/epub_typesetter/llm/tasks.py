@@ -10,6 +10,7 @@
 """
 from __future__ import annotations
 
+import re
 from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
 from typing import Literal
@@ -18,6 +19,7 @@ from pydantic import BaseModel, Field
 
 from ..semantic import (CLUSTER_ROLES, MATTERS, REASSIGNABLE, Analysis, block_keys, cluster_key, figure_images,
                         _local)
+from ..xhtml import squash
 from .client import LLM, ContentBlocked, LLMError
 
 SAMPLES = 8
@@ -78,9 +80,15 @@ SYSTEM_HEADS = '''你是中文图书的结构编辑。下面是一本 EPUB 里�
 prologue 序幕/楔子、epilogue 尾声/结语（属正文）、afterword 后记/跋（属后置部分）、acknowledgments 致谢、appendix 附录、
 bibliography 参考文献、glossary 术语表、dedication 献辞、epigraph 题词、copyright 版权页。
 
+建议名称（title，可选）：只在标题文字明显有问题、会让目录看着奇怪时给出改后的名称，其余一律留空：
+- 章号与前后不连续或与相邻条目重复，显然是原书笔误（前后是「第33章」「第35章」却写成「第35章」→「第34章」）；
+- 混入广告、乱码、文件名、「story」「untitled」之类无意义文字；
+- 标了 ⚠ 的条目是程序发现的可疑之处，请重点看，但不一定要改。
+不做润色，不改原书用词，不统一格式（「1」不必改成「第一章」）；能沿用原文的部分照原文。只建议改名时 kind 填它当前的级别。
+
 要求：
 - 层级要连贯：不能没有章就出现节；同一类标题（如所有「第X章」）级别一致；
-- 拿不准的不要列；不改写任何标题文字；
+- 拿不准的不要列；
 - 每条给置信度 0–1 和一句 30 字以内的理由。'''
 
 
@@ -89,6 +97,7 @@ class HeadChange(BaseModel):
     kind: Literal['part', 'chapter', 'section', 'subsection', 'para']
     matter: Literal['', 'preface', 'foreword', 'introduction', 'prologue', 'epilogue', 'afterword', 'acknowledgments',
                     'appendix', 'bibliography', 'glossary', 'dedication', 'epigraph', 'copyright'] = ''
+    title: str = Field('', description='建议的标题文字；标题没问题就留空')
     confidence: float = Field(ge=0, le=1)
     reason: str
 
@@ -270,6 +279,28 @@ def alt_jobs(book, an: Analysis) -> list[tuple[str, list, dict]]:
 MAX_HEADS = 600
 
 
+CHAP_NO = re.compile(r'^第\s*(\d+)\s*([章回])')
+
+
+def _head_hints(heads: list) -> dict[int, str]:
+    """程序看得出的可疑标题（提示大模型重点看）：与上一个同级标题同名；「第N章」与前一个不连续。
+    跳号后接着连续的（第3、第7、第8章：中间真缺了几章）只提示一次，不把后面的也标上。"""
+    out: dict[int, str] = {}
+    prev: dict[int, object] = {}
+    for b in heads:
+        p = prev.get(b.level)
+        if p is not None and squash(p.text) == squash(b.text):
+            out[b.idx] = '与上一个同级标题同名'
+        prev[b.level] = b
+    nums = [(b, int(m.group(1)), m.group(2)) for b in heads if (m := CHAP_NO.match(b.text))]
+    for k in range(1, len(nums)):
+        b, n, unit = nums[k]
+        pb, pn, punit = nums[k - 1]
+        if unit == punit and n != pn + 1 and b.idx not in out:
+            out[b.idx] = f'章号不连续（上一个是第{pn}{unit}）'
+    return out
+
+
 def heads_job(an: Analysis, head_kind: dict) -> tuple[str, list] | None:
     """全部标题一次发给重型模型（层级要通盘看）。返回 (输入文字, 编号 → 块)。"""
     blocks = an.blocks
@@ -277,10 +308,13 @@ def heads_job(an: Analysis, head_kind: dict) -> tuple[str, list] | None:
     if len(heads) < 2:
         return None
     lines = []
+    hints = _head_hints(heads)
     for n, b in enumerate(heads, 1):
         kind = head_kind.get(b.idx) or 'sub'
         cur = {'part': 'part', 'chapter': 'chapter'}.get(kind) or ('subsection' if b.level >= 3 else 'section')
         line = f'{n}. [{cur}] {_clip(b.text, 40)}  （{b.doc.rsplit("/", 1)[-1]}）'
+        if b.idx in hints:
+            line += f'  ⚠{hints[b.idx]}'
         if cur in ('chapter', 'part'):
             after = [x for x in blocks[b.idx + 1:b.idx + 4] if x.doc == b.doc and x.role not in ('heading', 'figure')]
             if after:
@@ -334,9 +368,14 @@ def run(llm: LLM, an: Analysis, head_kind: dict, tasks: set[str], progress=None,
             except LLMError as e:
                 out['errors'].append(str(e))
                 r = None
+            from ..board import clean_title
             for ch in (r.changes if r else []):
                 if 1 <= ch.n <= len(heads):
-                    out['heads'][keys[heads[ch.n - 1].idx]] = ch.model_dump(exclude={'n'})
+                    v = ch.model_dump(exclude={'n'})
+                    v['title'] = clean_title(v.get('title') or '')
+                    if not v['title'] or squash(v['title']) == squash(heads[ch.n - 1].text):
+                        v.pop('title')                 # 没建议改名（或建议的就是原文）：不显示「建议改名」
+                    out['heads'][keys[heads[ch.n - 1].idx]] = v
     with ThreadPoolExecutor(max_workers=max(1, llm.settings.max_workers)) as pool:
         for bucket, key, v, err in pool.map(one, jobs):
             if err:

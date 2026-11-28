@@ -20,6 +20,7 @@
 """
 from __future__ import annotations
 
+import copy
 import re
 from collections import Counter
 from dataclasses import dataclass, field
@@ -41,6 +42,8 @@ ATOMIC = {X + t for t in ('table', 'pre', 'figure', 'hr', 'math')}
 ORDINAL_ONLY_RE = re.compile(r'^(第[一二三四五六七八九十百千零〇两\d]+[章回节卷部篇编]|chapter\s*\d+|'
                              r'[一二三四五六七八九十百千]+|[ivxlc]+|\d{1,3})$', re.I)
 CHAPTER_RE = re.compile(r'^(第[一二三四五六七八九十百千零〇\d]+[章篇部卷回节]|chapter\s*\d+|part\s*\d+)', re.I)
+# 指向整页图的目录项里，这些是辅文页的名字，不是各部扉页的标题
+FRONT_PAGE_LABEL_RE = re.compile(r'^(书名页|書名頁|扉页|扉頁|封面|封底|版权|版權|目录|目錄|目次|插图|插圖|彩页|彩頁|地图|地圖|titlepage|title|cover|copyright|contents|frontispiece|map)', re.I)
 TOC_TITLES = {'目录', '目次', 'contents', 'tableofcontents', '目录contents'}
 NOTE_TITLES = {'注释', '注', '注解', '注释与参考', '尾注', '脚注', '译注', 'notes'}
 BULLET_RE = re.compile(r'^[●•◆◇■□▪▫○◎※►▶➢✓✔]\s*')
@@ -321,9 +324,32 @@ def _toc_targets(book: Book) -> dict[tuple[str, str], str]:
             for a in nav.iter(X + 'a'):
                 href = a.get('href', '')
                 if href and not is_external(href):
-                    out.setdefault((Book.resolve(navs[0].path, href), href.partition('#')[2]),
-                                   squash(''.join(a.itertext())))
+                    out.setdefault((Book.resolve(navs[0].path, href), href.partition('#')[2]), _link_text(a))
     return out
+
+
+def _image_paths(b) -> list[str]:
+    """块里每张图（img 或 svg 的 image）的包内路径。"""
+    out = []
+    for d in b.el.iter():
+        if isinstance(d.tag, str) and _local(d.tag) in ('img', 'image'):
+            src = d.get('src') or d.get('{http://www.w3.org/1999/xlink}href') or d.get('href') or ''
+            out.append(Book.resolve(b.doc, src.strip()) if src else '')
+    return out
+
+
+def _link_text(a) -> str:
+    """目录条目的文字；<br/> 当一个全角空格（「最長的一日<br/>The Longest Day」不粘连）。"""
+    a = copy.deepcopy(a)
+    for br in a.iter(X + 'br'):
+        br.tail = '　' + (br.tail or '')
+    return re.sub(r'\s*　[\s　]*', '　', squash(''.join(a.itertext()))).strip(' 　')   # 连串空白并成一个全角空格
+
+
+def _image_only(el) -> bool:
+    """块里只有一张图（<img>，或 <svg> 里一个 <image>），没有文字。"""
+    media = [d for d in el.iter() if isinstance(d.tag, str) and _local(d.tag) in ('img', 'image')]
+    return len(media) == 1 and not squash(''.join(el.itertext()))
 
 
 def _text_before(root, target) -> str:
@@ -470,23 +496,52 @@ def analyze(book: Book, decisions: dict | None = None) -> Analysis:
     decisions = decisions or {}
     blocks = extract_blocks(book)
     toc = _toc_targets(book)
+    cover = next((i.path for i in book.manifest() if 'cover-image' in i.properties), None)
     first_block_of_doc = {}
     for b in blocks:
         first_block_of_doc.setdefault(b.doc, b)
+    blocks_in_doc = Counter(b.doc for b in blocks)
 
     # 1) 目录指向的块 → 标题候选
+    def label_headings(targets: dict, src: str) -> None:
+        openers = []
+        for b in blocks:
+            if b.role == 'heading':
+                continue
+            label = None
+            for a in b.anchors:
+                label = targets.get((b.doc, a)) or label
+            if label is None and first_block_of_doc[b.doc] is b:
+                label = targets.get((b.doc, ''))
+            if label is not None and len(b.text) <= 60 and _norm(label)[:6] in _norm(b.text):
+                b.role, b.reason = 'heading', f'{src}「{label[:20]}」指向此处'
+            elif label and _opener_page(b, label):
+                openers.append((b, label))
+        # 目录指向一页整页图（日系书各部的扉页：「2 囚徒道義」画在图上）：图当标题，字取目录项，
+        # 写进图片的替代文字；否则扉页图会挂到上一章末尾，目录也丢了这一级。
+        # 各部扉页总是成套出现：同一目录里不到两个的（单独一张书名页、插页）不算
+        if len(openers) >= 2:
+            for b, label in openers:
+                b.role, b.reason = 'heading', f'{src}「{label[:20]}」指向整页图（标题画在图上）'
+                b.text = b.attrs['src_title'] = label
+                b.verify = ''
+
+    def _opener_page(b, label) -> bool:
+        """整个文件只有这一张图、不是封面（6b 另有处理）、目录项不是书名页/版权页之类的辅文名，
+        且后面紧接的不是另一张整页图（书名页→地图→彩页那样的连续图页）。"""
+        if b.text or not _image_only(b.el) or blocks_in_doc[b.doc] != 1 or cover in _image_paths(b):
+            return False
+        if FRONT_PAGE_LABEL_RE.match(_norm(label)):
+            return False
+        nxt = blocks[b.idx + 1] if b.idx + 1 < len(blocks) else None
+        return not (nxt is not None and nxt.role != 'heading' and not nxt.text and _image_only(nxt.el))
+
     for b in blocks:
-        label = None
-        for a in b.anchors:
-            label = toc.get((b.doc, a)) or label
-        if label is None and first_block_of_doc[b.doc] is b:
-            label = toc.get((b.doc, ''))
         tag = _local(b.el.tag)
         if tag in ('h1', 'h2', 'h3', 'h4', 'h5', 'h6'):
             b.role, b.reason = 'heading', f'原有 <{tag}>'
             b.level = int(tag[1])
-        elif label is not None and len(b.text) <= 60 and _norm(label)[:6] in _norm(b.text):
-            b.role, b.reason = 'heading', f'目录项「{label[:20]}」指向此处'
+    label_headings(toc, '目录项')
 
     # 2) 书内目录页：标题是「目录/Contents」，其后到下一个标题前的全链接块
     in_toc = False
@@ -510,6 +565,25 @@ def analyze(book: Book, decisions: dict | None = None) -> Analysis:
             b.role, b.reason = 'toc', '目录页里的分组行'     # 「第一部」+ 装饰图，后面接着还是目录条目
         else:
             in_toc = False
+
+    # 2b) 书内目录页（成品里删掉）的链接也是目录：阅读器目录（nav/NCX）漏掉的，按它补认标题
+    page_toc = {}
+    for b in blocks:
+        if b.role != 'toc':
+            continue
+        for a in b.el.iter(X + 'a'):
+            href = a.get('href', '')
+            if not href or is_external(href) or href.startswith('#') and not href[1:]:
+                continue
+            target = (Book.resolve(b.doc, href), href.partition('#')[2]) if not href.startswith('#') \
+                else (b.doc, href[1:])
+            if target in toc or target[0] == b.doc:
+                continue
+            label = _link_text(a)
+            if label:
+                page_toc.setdefault(target, label)
+    if page_toc:
+        label_headings(page_toc, '书内目录项')
 
     # 3) 「第一回」单独一个标题、紧挨着章名标题：合并成一个（04 §4.3，08 决策 D1）
     for b in blocks:
@@ -536,7 +610,7 @@ def analyze(book: Book, decisions: dict | None = None) -> Analysis:
 
     # 4) 标题层级：按字号等级排序；无字号差异时「第X章」为 1 级
     heads = [b for b in blocks if b.role == 'heading']
-    from_toc = [b for b in heads if b.reason.startswith('目录项')]
+    from_toc = [b for b in heads if b.reason.startswith(('目录项', '书内目录项'))]
     if from_toc:
         sizes = sorted({b.size for b in from_toc}, reverse=True)
         if len(sizes) > 1:
@@ -680,15 +754,8 @@ def analyze(book: Book, decisions: dict | None = None) -> Analysis:
 
     # 6b) 原书的封面页：重建会按 04 §4.14 另生成标准封面页，原来只放封面图的页面（或全书开头那张封面图）删去，
     #     否则会出现两个封面
-    cover = next((i.path for i in book.manifest() if 'cover-image' in i.properties), None)
     if cover:
-        def images(b):
-            out = []
-            for d in b.el.iter():
-                if isinstance(d.tag, str) and _local(d.tag) in ('img', 'image'):
-                    src = d.get('src') or d.get('{http://www.w3.org/1999/xlink}href') or d.get('href') or ''
-                    out.append(Book.resolve(b.doc, src.strip()) if src else '')
-            return out
+        images = _image_paths
         is_cover = lambda b: b.role == 'figure' and images(b) and all(x == cover for x in images(b))
         docs_blocks: dict[str, list] = {}
         for b in blocks:

@@ -70,6 +70,9 @@ PAGE_TAIL = re.compile(r'[\s.．·…⋯—_-]*\d+\s*$')
 
 
 CHAPTER_ONLY_RE = re.compile(r'^(第[一二三四五六七八九十百千零〇两\d]+[章回]|chapter\s*\d+)', re.I)
+# 只有章号的标题（「1」「１」「12」）：日系书、合集各篇里常见。只在全书没有「第X章」时才当章号（plan_headings），
+# 否则「第X章」下的「1、2、3」小节会被误认作章
+BARE_NUM_RE = re.compile(r'^[0-9０-９]{1,3}$')
 PART_RE = re.compile(r'^(第[一二三四五六七八九十百千零〇两\d]+[部卷篇编辑]|卷[一二三四五六七八九十百千零〇\d]+|'
                      r'[上中下]篇|[上中下]卷|[上中下]部|part\s*[\divx]+|book\s*[\divx]+|volume\s*[\divx]+)', re.I)
 
@@ -179,6 +182,9 @@ def _nav_label(h: etree._Element) -> str:
     label = re.sub(r'[ \t\r\n]*　[ \t\r\n]*', '　', squash(out))   # 换行后源码的缩进空白不跟在全角空格旁
     if not label:
         label = next((squash(i.get('alt') or '') for i in h.iter(X + 'img') if (i.get('alt') or '').strip()), '')
+    if not label:                                  # 整页图用 <svg> 包着：取 aria-label（_title_from_attr 写入）
+        label = next((squash(s.get('aria-label') or '') for s in h.iter('{http://www.w3.org/2000/svg}svg')
+                      if (s.get('aria-label') or '').strip()), '')
     return label
 
 
@@ -349,7 +355,11 @@ class Rebuilder:
         self.head_out: dict[int, tuple[int, str | None, str]] = {}
         if not heads:
             return
-        chap = Counter(h.level for h in heads if CHAPTER_ONLY_RE.match(h.text))
+        chap_rx = CHAPTER_ONLY_RE
+        if not any(CHAPTER_ONLY_RE.match(h.text) for h in heads) and \
+                sum(1 for h in heads if BARE_NUM_RE.match(h.text)) >= 3:
+            chap_rx = BARE_NUM_RE                  # 没有「第X章」、章号只写数字（《13·67》各篇的 0–7）
+        chap = Counter(h.level for h in heads if chap_rx.match(h.text))
         if chap and chap.most_common(1)[0][1] >= 2:
             chapter_level = chap.most_common(1)[0][0]
         else:   # 没有「第X章」：取最浅的、拆出不止一个文件的层级（书名级大标题时往下一级）
@@ -372,14 +382,15 @@ class Rebuilder:
         struct_part: dict[int, int] = {}          # 部标题块序号 → 范围终点（下一个同级或更高标题的块序号）
         struct_chap: dict[int, int] = {}          # 作章的容器标题 → 范围终点
         if chapter_level > 1:
-            up = chapter_level - 1
+            # 章的上一级：取章之上最近的一级（扉页图当标题是 1 级、章是原书 <h3> 时，中间没有 2 级）
+            up = max((h.level for h in heads if h.level < chapter_level), default=chapter_level - 1)
             for k, h in enumerate(heads):
                 if h.level != up or h.attrs.get('force') or PART_RE.match(h.text):
                     continue
                 end = next((x for x in heads[k + 1:] if x.level <= up), None)
                 inner = heads[k + 1:heads.index(end) if end is not None else len(heads)]
                 stop = end.idx if end is not None else len(self.an.blocks)
-                if sum(1 for x in inner if x.level == chapter_level and CHAPTER_ONLY_RE.match(x.text)) >= 2:
+                if sum(1 for x in inner if x.level == chapter_level and chap_rx.match(x.text)) >= 2:
                     struct_part[h.idx] = stop
                 elif any(x.level == chapter_level for x in inner):
                     struct_chap[h.idx] = stop
@@ -506,8 +517,10 @@ class Rebuilder:
                 cur = Chapter('', kind='front')        # 题记、献辞页之后、下一个标题之前的内容
                 chapters.append(cur)
             elif cur is not None and cur.kind == 'front' and first_main is not None and b.idx < first_main \
-                    and cur.blocks and b.doc != cur.blocks[-1].doc and out is None:
-                cur = Chapter('', kind='front')        # 前置部分换了原文件：另起一页
+                    and cur.blocks and b.doc != cur.blocks[-1].doc and out is None \
+                    and not (b.role == 'figure' and all(x.role == 'figure' for x in cur.blocks)):
+                # 前置部分换了原文件：另起一页。连续的整页图（书名页、地图、彩页）例外，合在一页里依次排
+                cur = Chapter('', kind='front')
                 chapters.append(cur)
             if b.role == 'loi-head':                  # 插图（表格）目录自成一个文件（04 4.11.4.4）
                 kind = self.an.units[b.unit]['kind']
@@ -882,6 +895,11 @@ class Rebuilder:
         img = next((x for x in e.iter(X + 'img')), None)
         if img is not None:
             img.set('alt', title)
+            return
+        svg = next((x for x in e.iter('{http://www.w3.org/2000/svg}svg')), None)
+        if svg is not None:                      # 整页图用 <svg><image/></svg> 包着（日系书扉页）：同理写替代文字
+            svg.set('role', 'img')
+            svg.set('aria-label', title)
             return
         for br in list(e.iter(X + 'br')):        # <h2 title="书名"><br/></h2> 里只剩换行
             br.getparent().remove(br)

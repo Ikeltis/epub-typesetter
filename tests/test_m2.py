@@ -1,3 +1,4 @@
+import posixpath
 import re
 import shutil
 
@@ -142,6 +143,63 @@ def test_vertical_book_stays_vertical():
     opf = out.files[out.opf_path]
     assert b'name="primary-writing-mode"' in opf and b'content="vertical-rl"' in opf   # Kindle 靠它判竖排
     assert b'page-progression-direction="rtl"' in opf
+
+
+def test_image_title_pages_from_inbook_toc_become_parts():
+    """《13·67》式结构：各篇扉页是一页整页图（标题画在图上，<svg><image/></svg>），章号只写数字；
+    NCX 没用，书内目次页链接到各扉页。扉页应成为部（标题字取目次、写进 aria-label），不挂到上一章末尾；
+    开头连续的整页图合成一页。"""
+    def page(body):
+        return ('<?xml version="1.0" encoding="utf-8"?><html xmlns="http://www.w3.org/1999/xhtml">'
+                f'<head><title>t</title></head><body>{body}</body></html>')
+
+    def svg(img):
+        return ('<div><svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" '
+                f'width="100%" height="100%" viewBox="0 0 60 80"><image width="60" height="80" '
+                f'xlink:href="../Images/{img}"/></svg></div>')
+
+    def story(n):
+        return page(''.join(f'<h3>{k}</h3>' + f'<p>第{n}篇第{k}章的正文，正文正文正文。</p>' * 3 for k in (1, 2, 3)))
+    docs = ['title', 'map', 'contents', 'p1', 'p1t', 'p2', 'p2t', 'colophon']
+    opf = OPF2.replace('<item id="c1" href="Text/c1.xhtml" media-type="application/xhtml+xml"/>\n'
+                       '    <item id="c2" href="Text/c2.xhtml" media-type="application/xhtml+xml"/>',
+                       ''.join(f'<item id="{d}" href="Text/{d}.xhtml" media-type="application/xhtml+xml"/>' for d in docs)
+                       + ''.join(f'<item id="i{d}" href="Images/{d}.jpg" media-type="image/jpeg"/>'
+                                 for d in ('title', 'map', 'p1', 'p2')))
+    opf = opf.replace('<itemref idref="c1"/><itemref idref="c2"/>', ''.join(f'<itemref idref="{d}"/>' for d in docs))
+    ncx = ('<?xml version="1.0" encoding="utf-8"?><ncx xmlns="http://www.daisy.org/z3986/2005/ncx/"><head/>'
+           '<docTitle><text>测试书</text></docTitle><navMap><navPoint id="n1" playOrder="1">'
+           '<navLabel><text>story</text></navLabel><content src="Text/title.xhtml"/></navPoint></navMap></ncx>')
+    files = {'OEBPS/content.opf': opf, 'OEBPS/toc.ncx': ncx, 'OEBPS/Text/c1.xhtml': None, 'OEBPS/Text/c2.xhtml': None,
+             'OEBPS/Text/title.xhtml': page(svg('title.jpg')), 'OEBPS/Text/map.xhtml': page(svg('map.jpg')),
+             'OEBPS/Text/contents.xhtml': page('<h2>目次</h2><p><a href="p1.xhtml">１　甲篇</a></p>'
+                                               '<p><a href="p2.xhtml">２　乙篇<br/>Second</a></p>'
+                                               '<p><a href="colophon.xhtml">版權頁</a></p>'),
+             'OEBPS/Text/p1.xhtml': page(svg('p1.jpg')), 'OEBPS/Text/p1t.xhtml': story(1),
+             'OEBPS/Text/p2.xhtml': page(svg('p2.jpg')), 'OEBPS/Text/p2t.xhtml': story(2),
+             'OEBPS/Text/colophon.xhtml': page('<p>測試書</p><p>發行所：某某出版社</p>')}
+    files.update({f'OEBPS/Images/{d}.jpg': JPEG for d in ('title', 'map', 'p1', 'p2')})
+    b = Book.load(make_epub(files))
+    rep = optimize(b)
+    out = Book.load(b.to_bytes())
+    spine = [posixpath.basename(it.path) for it in out.spine_items()]
+    assert spine[:4] == ['cover.xhtml', 'front.xhtml', 'part01.xhtml', 'chapter01.xhtml'], spine   # 两张整页图合成一页 front
+    front = out.files[next(p for p in out.files if p.endswith('front.xhtml'))].decode()
+    assert 'title.jpg' in front and 'map.jpg' in front
+    part2 = out.files[next(p for p in out.files if p.endswith('part02.xhtml'))].decode()
+    assert re.search(r'<h2 class="part-title"[^>]*><svg [^>]*aria-label="２　乙篇　Second"', part2), part2
+    ch3 = out.files[next(p for p in out.files if p.endswith('chapter03.xhtml'))].decode()
+    assert 'p2.jpg' not in ch3                                   # 扉页图不再挂在上一篇最后一章末尾
+    nav = next(i for i in out.manifest() if 'nav' in i.properties)
+    toc = re.search(r'<nav[^>]*epub:type="toc".*?</nav>', out.files[nav.path].decode(), re.S).group(0)
+    labels = [re.sub(r'<[^>]+>', '', a) for a in re.findall(r'<a [^>]*>(.*?)</a>', toc)]
+    assert labels[:8] == ['１　甲篇', '1', '2', '3', '２　乙篇　Second', '1', '2', '3'], labels
+    assert re.search(r'甲篇</a>\s*<ol>', toc)                     # 两级：章嵌在部下
+    # 目录里单列、前面没有标题的版权页：另起一页、标 copyright-page，不并进最后一章
+    assert spine[-1] == 'copyright.xhtml', spine
+    cp = out.files[next(p for p in out.files if p.endswith('copyright.xhtml'))].decode()
+    assert 'epub:type="copyright-page"' in cp and '發行所' in cp
+    assert '發行所' not in out.files[next(p for p in out.files if p.endswith('chapter06.xhtml'))].decode()
 
 
 def test_vertical_endnote_number_not_doubled():

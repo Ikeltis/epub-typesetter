@@ -114,8 +114,9 @@ def template_css(name: str, n: int | None = None) -> str:
     return '\n'.join(ln for ln in css.splitlines() if '{N' not in ln)
 
 
+XLINK_HREF = '{http://www.w3.org/1999/xlink}href'
 IMG_ATTRS = {'src', 'alt', 'title', 'id', 'lang', XML_LANG, EPUB + 'type', 'role', 'width', 'height',
-             'viewBox', 'preserveAspectRatio', '{http://www.w3.org/1999/xlink}href', 'href'}
+             'viewBox', 'preserveAspectRatio', XLINK_HREF, 'href'}
 
 
 def _clean_media(e: etree._Element) -> None:
@@ -708,6 +709,26 @@ class Rebuilder:
         italic = st.get('font-style', '') == 'italic'
         return cls, bold, italic
 
+    def _is_tcy(self, el) -> bool:
+        """原书的横中横（竖排里 2–4 位数字横着排）：text-combine-upright / -webkit-text-combine 等。"""
+        st = _style_of(el, self.classes)
+        return any(st.get(k, 'none') not in ('none', '') for k in
+                   ('text-combine-upright', '-webkit-text-combine', '-epub-text-combine', 'text-combine-horizontal'))
+
+    def _svg_as_img(self, svg) -> etree._Element | None:
+        """只包一张位图的 SVG（原书固定版式整页图的常见写法）→ 普通 <img>。
+        Send to Kindle 见到 SVG 就整本退回「保留原版式」（E016，字号不可调），流式成品不该带这种壳。"""
+        parts = [d for d in svg.iter() if isinstance(d.tag, str) and d is not svg]
+        imgs = [d for d in parts if _local(d.tag) == 'image']
+        if len(imgs) != 1 or any(_local(d.tag) not in ('image', 'title', 'desc', 'g') for d in parts):
+            return None
+        href = imgs[0].get(XLINK_HREF) or imgs[0].get('href')
+        src = self._href(href) if href else None
+        if not src:
+            return None
+        title = next((squash(''.join(d.itertext())) for d in parts if _local(d.tag) == 'title'), '')
+        return _el('img', {'src': src, 'alt': title})
+
     def _is_glyph(self, img) -> bool:
         """嵌在文字里的小图（图片字、生僻字、版本标记）：原样式限定 ≤2em，或原图高 ≤64px。"""
         h = _style_of(img, self.classes).get('height', '')
@@ -784,8 +805,11 @@ class Rebuilder:
                 return
             if ch.get('id') and not (tag in KEEP_INLINE and tag != 'span'):
                 d.append(_el('span', {'id': ch.get('id')}))
+            if tag == 'svg' and (img := self._svg_as_img(ch)) is not None:
+                d.append(img)
+                return
             if tag in ('img', 'svg'):
-                glyph = tag == 'img' and has_text and self._is_glyph(ch)
+                glyph =tag == 'img' and has_text and self._is_glyph(ch)
                 e = copy.deepcopy(ch)
                 e.tail = None                  # deepcopy 会带上 tail；tail 由外层 walk 统一追加，否则文字重复
                 _clean_media(e)
@@ -802,6 +826,8 @@ class Rebuilder:
                 cls, bold, italic = ([], False, False) if plain else self._inline_style(ch)
                 if sized:
                     cls = [c for c in cls if c != 'small']
+                if self._is_tcy(ch):                   # 横中横：标题里也要保留
+                    cls.append('tcy')
                 if cls:
                     keep['class'] = ' '.join(cls)
                 inner = d
@@ -1115,7 +1141,10 @@ class Rebuilder:
                 fig = _el('figure', {'id': self.target_ids.get(b.idx)})
                 self._anchors(b, fig)
                 for img in b.el.iter():
-                    if isinstance(img.tag, str) and _local(img.tag) in ('img', 'svg'):
+                    if isinstance(img.tag, str) and _local(img.tag) == 'svg' and \
+                            (e := self._svg_as_img(img)) is not None:
+                        fig.append(e)
+                    elif isinstance(img.tag, str) and _local(img.tag) in ('img', 'svg'):
                         e = copy.deepcopy(img)
                         e.tail = None
                         _clean_media(e)
@@ -1167,6 +1196,11 @@ class Rebuilder:
                     for o, c in zip(b.el.iter(), e.iter()):
                         if id(o) in self.alt_for:
                             c.set('alt', self.alt_for[id(o)])
+                for s in list(e.iter('{http://www.w3.org/2000/svg}svg')):   # 先于链接改写：_svg_as_img 自己改写 href
+                    img = self._svg_as_img(s)
+                    if img is not None and s.getparent() is not None:
+                        img.tail = s.tail
+                        s.getparent().replace(s, img)
                 for d in e.iter():
                     if isinstance(d.tag, str):
                         if _local(d.tag) in ('img', 'image'):
@@ -1641,6 +1675,7 @@ class Rebuilder:
         if self.an.vertical:                          # 整本竖排：追加竖排模板（guide/04 T19）
             css += b'\n' + theme_css('vertical')
             self.rep.log.append('保留整本竖排（追加 vertical 样式）')
+            self._mark_vertical(spine)
         for name in TEMPLATE_ORDER:                   # 只追加用到的模板（04 附录 B.2 第 2 条）
             if name in self.tpl_used:
                 n = getattr(self, 'persona_len', 2) if name == 'script' else None   # 写法 B 的悬挂宽度
@@ -1692,6 +1727,22 @@ class Rebuilder:
         book.mark_dirty(book.opf_path)
         self.rep.log.append(f'重建 {len(chapters)} 个文件，注释 {self.rep.notes} 条，删除 {len(self.rep.removed)} 块')
         return self.rep
+
+    def _mark_vertical(self, spine) -> None:
+        """整本竖排的书级声明：spine 右开本 + primary-writing-mode。
+        Kindle 判竖排主要看这两处而不是 CSS（只写 CSS 的书 Send to Kindle 会排成横排或半横半竖）。"""
+        if spine.get('page-progression-direction') != 'rtl':
+            spine.set('page-progression-direction', 'rtl')
+            self.rep.log.append('竖排书：spine 设为右开本（page-progression-direction="rtl"）')
+        md = self.book.opf.find('opf:metadata', NS)
+        if md is None:
+            return
+        m = next((m for m in md.iter('{%s}meta' % NS['opf']) if m.get('name') == 'primary-writing-mode'), None)
+        if m is None:
+            m = etree.SubElement(md, '{%s}meta' % NS['opf'], {'name': 'primary-writing-mode'})
+        if m.get('content') != 'vertical-rl':
+            m.set('content', 'vertical-rl')
+            self.rep.log.append('竖排书：OPF 写入 primary-writing-mode=vertical-rl')
 
     def _drop_vendor(self, css: bytes) -> None:
         """去掉阅读器专用的东西（多看、Apple Books、Kindle、掌阅……），成品只留标准 EPUB：

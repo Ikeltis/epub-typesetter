@@ -777,7 +777,7 @@ def detect_letter_boxes(ctx: _Ctx) -> None:
 
 # ---------- 题记、献辞（04 §4.6.2、4.6.3、4.6.5） ----------
 
-ATTRIB = re.compile(r'^[—－-]{1,2}\s*\S')                 # 出处行：——王充《论衡》
+ATTRIB = re.compile(r'^[—－\-─―]{1,2}\s*\S')             # 出处行：——王充《论衡》；台湾、日系书常用「──」（U+2500）
 DEDICATION = re.compile(r'^(谨以此书|谨将此书|此书|本书)?(献给|题献给|纪念|致)')
 
 
@@ -790,7 +790,7 @@ def _epigraph_groups(bs: list) -> list[list] | None:
                 return None
             groups.append(cur + [b])
             cur = []
-        elif len(b.text) <= 300 and b.el.find('.//' + X + 'img') is None:
+        elif len(b.text) <= 600 and b.el.find('.//' + X + 'img') is None:   # 中英对照的长誓词（《13·67》）约 470 字
             cur.append(b)
         else:
             return None

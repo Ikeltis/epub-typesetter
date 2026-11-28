@@ -186,6 +186,7 @@ def test_image_title_pages_from_inbook_toc_become_parts():
     assert spine[:4] == ['cover.xhtml', 'front.xhtml', 'part01.xhtml', 'chapter01.xhtml'], spine   # 两张整页图合成一页 front
     front = out.files[next(p for p in out.files if p.endswith('front.xhtml'))].decode()
     assert 'title.jpg' in front and 'map.jpg' in front
+    assert '<title>插图</title>' in front and 'aria-label="插图"' in front   # 无标题页的页名（04 4.2.3.5）
     part2 = out.files[next(p for p in out.files if p.endswith('part02.xhtml'))].decode()
     assert re.search(r'<h2 class="part-title"[^>]*><svg [^>]*aria-label="２　乙篇　Second"', part2), part2
     ch3 = out.files[next(p for p in out.files if p.endswith('chapter03.xhtml'))].decode()
@@ -199,6 +200,7 @@ def test_image_title_pages_from_inbook_toc_become_parts():
     assert spine[-1] == 'copyright.xhtml', spine
     cp = out.files[next(p for p in out.files if p.endswith('copyright.xhtml'))].decode()
     assert 'epub:type="copyright-page"' in cp and '發行所' in cp
+    assert '<title>版权页</title>' in cp and 'aria-label="版权页"' in cp
     assert '發行所' not in out.files[next(p for p in out.files if p.endswith('chapter06.xhtml'))].decode()
 
 

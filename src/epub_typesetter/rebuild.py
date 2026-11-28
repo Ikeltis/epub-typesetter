@@ -1049,7 +1049,8 @@ class Rebuilder:
         html.set(XML_LANG, self.lang)
         head = etree.SubElement(html, X + 'head')
         etree.SubElement(head, X + 'meta', {'charset': 'utf-8'})
-        etree.SubElement(head, X + 'title').text = ch.title or self._book_title()
+        name = '' if ch.title else self._page_name(ch)   # 无标题页的页名：<title> 与 aria-label（04 4.2.3）
+        etree.SubElement(head, X + 'title').text = ch.title or name or self._book_title()
         etree.SubElement(head, X + 'link', {'rel': 'stylesheet', 'type': 'text/css',
                                             'href': Book.relative(ch.path, self.css_path)})
         body = etree.SubElement(html, X + 'body')
@@ -1070,6 +1071,8 @@ class Rebuilder:
                 sec.set('aria-label', '题词' if ch.page == 'epigraph' else '献词')
                 body.set(EPUB + 'type', 'frontmatter')
                 self.tpl_used.update({'no-head', 'quote', 'epigraph' if ch.page == 'epigraph' else 'dedication'})
+            elif name:                                 # 其余无标题页（前置页、版权页）也要有 aria-label（04 4.2.3.1）
+                sec.set('aria-label', name)
         blocks = ch.blocks
         i = 0
         out, cur_box = sec, None                      # out：当前往里放的容器（信纸框里就是框）
@@ -1633,6 +1636,24 @@ class Rebuilder:
                 else:
                     self.inline(nb.el, etree.SubElement(sec, X + 'p', {'class': 'endnote-cont'}), sized=True)
         return html
+
+    PAGE_NAMES = {'epigraph': '题词', 'dedication': '献词', 'copyright-page': '版权页'}
+
+    def _page_name(self, ch: Chapter) -> str:
+        """无标题页的页名（04 4.2.3.5）：有语义的用中文页名；只有图的叫「插图」；
+        其余取开头几个字加省略号——不用统一的「前置页」，免得相邻几页在阅读器目录、页眉里同名。"""
+        if ch.page or ch.epub_type in self.PAGE_NAMES:
+            return self.PAGE_NAMES.get(ch.page or ch.epub_type, '')
+        if ch.kind != 'front' or not ch.blocks:
+            return ''
+        text = squash(''.join(b.text for b in ch.blocks if b.role not in REMOVED_ROLES))
+        if not text:
+            return '插图' if any(b.role == 'figure' for b in ch.blocks) else ''
+        text = text.lstrip('「『“‘《〈（([【 　')
+        if len(text) <= 12 and not re.search(r'[，。！？；：、,.!?;:]', text[:-1]):
+            return text.rstrip('，。！？；：、,.!?;:」』”’')
+        m = re.match(r'(.{2,16}?)[，。！？；：、,.!?;:」』”’]', text)   # 截到第一个标点：「本作品純屬虛構……」
+        return (m.group(1) if m else text[:10]) + '……'
 
     def _book_title(self) -> str:
         t = self.book.opf.find('opf:metadata/dc:title', NS)

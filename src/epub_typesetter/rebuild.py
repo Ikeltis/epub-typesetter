@@ -64,7 +64,7 @@ MATTER_TYPES = {'preface': ('preface', 'doc-preface'), 'foreword': ('foreword', 
                 'bibliography': ('bibliography', 'doc-bibliography'), 'glossary': ('glossary', 'doc-glossary'),
                 'dedication': ('dedication', 'doc-dedication'), 'epigraph': ('epigraph', 'doc-epigraph'),
                 'copyright': ('copyright-page', None)}
-TEMPLATE_ORDER = ('no-head', 'quote', 'epigraph', 'dedication', 'poem', 'letter', 'script', 'article', 'list', 'figure', 'loi', 'table', 'glossary')
+TEMPLATE_ORDER = ('no-head', 'entry', 'quote', 'epigraph', 'dedication', 'poem', 'letter', 'script', 'article', 'list', 'figure', 'loi', 'table', 'glossary')
 WS_LEAD = ' \t\r\n\u3000\u00a0\u2002\u2003'
 PAGE_TAIL = re.compile(r'[\s.．·…⋯—_-]*\d+\s*$')
 
@@ -462,6 +462,12 @@ class Rebuilder:
                 in_part, cur_n = True, 2
             elif force == 'subsection':
                 self.head_out[h.idx] = (min(cur_n + 2, 6), 'subsection-title', 'sub')
+            elif force == 'entry':
+                # 条目式小标题（百科词条名，04 4.3.8）：比前面最近的一个非词条标题再低一级，嵌在所在小节之下；
+                # 样式比节标题低调（entry-title），不进目录、不拆文件
+                prev = next((self.head_out[x.idx][0] for x in reversed(heads[:k])
+                             if x.idx in self.head_out and x.attrs.get('force') != 'entry'), cur_n)
+                self.head_out[h.idx] = (min(prev + 1, 6), 'entry-title', 'sub')
             elif force == 'chapter':
                 cur_n = 3 if in_part else 2
                 self.head_out[h.idx] = (cur_n, 'chapter-title', 'chapter')
@@ -1233,6 +1239,8 @@ class Rebuilder:
             if b.role == 'heading':
                 n_out, cls, _ = self.head_out.get(b.idx, (min(b.level + 1, 6), None, 'sub'))
                 e = _el(f'h{n_out}', {'class': cls})
+                if cls == 'entry-title':
+                    self.tpl_used.add('entry')
                 self.heading_no += 1
                 e.set('id', f'h{self.heading_no}')     # 稳定 id，供 nav 定位；原有锚点由 _anchors 另加
             elif b.role in ('caption',):              # 没跟在图后面的图注：居中小字
@@ -1262,8 +1270,11 @@ class Rebuilder:
                 i += 1
                 continue
             else:
-                cls = {'source': 'source', 'meta': 'meta', 'right': 'align-right', 'center': 'align-center'}
+                cls = {'source': 'source', 'meta': 'meta', 'right': 'align-right', 'center': 'align-center',
+                       'info': 'entry-info'}                   # 词条下的说明行（04 4.3.8）
                 e = _el('p', {'class': cls.get(b.role)})
+                if b.role == 'info':
+                    self.tpl_used.add('entry')
             if b.role == 'heading' and b.attrs.get('title') and b.attrs.get('src_title') \
                     and b.el.find('.//' + X + 'img') is not None:  # 改写图片标题：图保留，新文字进 alt
                 self.inline(b.el, e, plain=True)

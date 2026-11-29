@@ -25,7 +25,8 @@ HEAD_KINDS = ('part', 'chapter', 'section', 'subsection', 'para')
 
 DECISIONS_VERSION = 1
 ROLE_LABELS = {'para': '正文', 'quote': '引文', 'center': '居中短行', 'right': '右对齐', 'chapter': '章标题',
-               'section': '节标题', 'junk': '删除', 'meta': '版权信息', 'label': '标签（＋内容）'}
+               'section': '节标题', 'subsection': '小标题（不进目录）', 'junk': '删除', 'meta': '版权信息',
+               'label': '标签（＋内容）', 'info': '说明行'}
 KIND_LABELS = {'epigraph': '题记', 'dedication': '献辞页', 'poem': '诗歌', 'letter': '书信', 'ol': '有序列表', 'dl': '定义列表', 'item': '序号项',
                'article': '条文', 'loi': '插图目录', 'lot': '表格目录',
                's-poem': '疑似诗歌', 's-script': '剧本对白', 's-glossary': '术语表成行文本', 's-table': '表格合计行',
@@ -101,6 +102,8 @@ def clean_alt(v: str) -> str:
 
 def _role_of(b, head_kind: dict) -> str:
     if b.role == 'heading':
+        if b.attrs.get('force') == 'entry':          # 整簇设成的条目式小标题
+            return 'subsection'
         return 'chapter' if head_kind.get(b.idx) in ('chapter', 'part') else 'section'
     if b.attrs.get('label_list'):                 # 「标签＋内容」组成的 dl：标签簇仍显示「标签」，内容簇显示「正文」
         return 'label' if b.part == 'dt' else 'para'

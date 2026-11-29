@@ -1009,9 +1009,9 @@ def detect_label_lists(ctx: _Ctx) -> None:
             c = blocks[j]
             if c.role == 'label' and c.unit < 0:
                 group.append((c, 'dt'))
-            elif c.role == 'para' and c.unit < 0 and c.text and 'letter_box' not in c.attrs \
+            elif c.role in ('para', 'info') and c.unit < 0 and c.text and 'letter_box' not in c.attrs \
                     and not c.text.lstrip().startswith(('“', '「', '"')):
-                group.append((c, 'dd'))
+                group.append((c, 'dd'))                    # 说明行（部长任期）也是标签的内容
             else:
                 break
             j += 1

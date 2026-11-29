@@ -483,6 +483,39 @@ def test_label_cluster_becomes_definition_list():
     assert roles == {'label'} and any(r['value'] == 'label' for r in built['roles'])   # 确认板上仍显示「标签」
 
 
+def test_entry_title_and_info_clusters():
+    """确认板把词条名一簇设为「小标题（不进目录）」、说明行一簇设为「说明行」（04 4.3.8）：
+    词条名成 h*.entry-title，比所在小节低一级、不进 nav；说明行成 p.entry-info；模板样式按需追加。"""
+    from epub_typesetter import board
+    from epub_typesetter.semantic import cluster_key
+    entries = ''.join(f'<p class="sc2">词条{k}</p><p class="ly">首次出现：1-{k}-3</p><p>释义{k}。</p>' for k in range(3))
+    body = XHTML11.format(title='百科', body=f'<h1>第一章 巫师</h1><h2>波特家族</h2>{entries}<h2>韦斯莱家族</h2>'
+                                            '<p class="sc2">罗恩</p><p class="ly">首次出现：1-6-90</p><p>罗恩的释义。</p>')
+    epub = make_epub({'OEBPS/Text/c1.xhtml': body, 'OEBPS/Text/c2.xhtml': None})
+    an = analyze(Book.load(epub))
+    d = board.empty()
+    for b in an.blocks:
+        if b.el.get('class') == 'sc2':
+            d['clusters'][cluster_key(b)] = 'subsection'
+        elif b.el.get('class') == 'ly':
+            d['clusters'][cluster_key(b)] = 'info'
+    b = Book.load(epub)
+    rep = optimize(b, decisions=d)
+    out = Book.load(b.to_bytes())
+    assert compare_blocks(rep.analysis.blocks, REMOVED_ROLES, out).ok
+    xs = ''.join(out.files[p].decode() for p in out.files if p.endswith('.xhtml') and 'nav' not in p)
+    sec = re.search(r'<h(\d)[^>]*>波特家族', xs).group(1)
+    entry = re.search(r'<h(\d) class="entry-title"[^>]*>词条0</h\d>', xs).group(1)
+    assert int(entry) == int(sec) + 1                                         # 嵌在小节之下
+    assert '<p class="entry-info">首次出现：1-0-3</p>' in xs
+    nav = out.files[next(i.path for i in out.manifest() if 'nav' in i.properties)].decode()
+    assert '词条0' not in nav and '罗恩' not in nav and '波特家族' in nav     # 词条不进目录
+    css = out.files['OEBPS/styles/typesetter.css'].decode()
+    assert '.entry-title{' in css and 'p.entry-info{' in css
+    built = board.build(rep.analysis, rep.rebuild.head_kind, d)
+    assert {c['role'] for c in built['clusters'] if 'sc2' in c['key']} == {'subsection'}
+
+
 def _drama_scene(k: int) -> str:
     lines = [f'<p class="xj"><span class="c1">阿不思</span>　第{k}场第{j}句。</p>' for j in range(4)]
     lines += [f'<p class="xj">哈　利　第{k}场哈利说。</p>', f'<p class="xj">詹　姆　第{k}场詹姆说。</p>',

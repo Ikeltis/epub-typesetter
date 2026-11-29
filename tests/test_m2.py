@@ -542,6 +542,27 @@ def test_blockquote_paragraphs_and_quoted_songs():
     assert '.poem-quote{ margin-top:.75em; margin-bottom:.75em; }' in css     # 引诗保留 blockquote 左缩进
 
 
+def test_preview_spine_has_toc_levels(tmp_path):
+    """阅读器的章节列表带书目录里的层级（depth）和所属的部（part），下拉框据此缩进、标出部。"""
+    from epub_typesetter.web.preview import spine_file
+    b = Book.load(_omnibus())
+    optimize(b)
+    p = tmp_path / 'book.epub'
+    p.write_bytes(b.to_bytes())
+    sp = spine_file(str(p))
+    part = next(s for s in sp if s['title'] == 'Ⅰ 甲书')
+    ch = next(s for s in sp if s['title'].startswith('第2章') and s['part'] == 'Ⅰ 甲书')
+    assert part['depth'] == 0 and part['part'] == '' and ch['depth'] == 1
+
+
+def test_nav_label_space_after_epilogue_word():
+    """「尾声<br/>十九年后」这类起章号作用的词后换行：目录文字补全角空格。"""
+    from lxml import etree
+    from epub_typesetter.rebuild import _nav_label
+    h = etree.fromstring('<h3 xmlns="http://www.w3.org/1999/xhtml">尾声<br/>十九年后</h3>')
+    assert _nav_label(h) == '尾声　十九年后'
+
+
 def _drama_scene(k: int) -> str:
     lines = [f'<p class="xj"><span class="c1">阿不思</span>　第{k}场第{j}句。</p>' for j in range(4)]
     lines += [f'<p class="xj">哈　利　第{k}场哈利说。</p>', f'<p class="xj">詹　姆　第{k}场詹姆说。</p>',

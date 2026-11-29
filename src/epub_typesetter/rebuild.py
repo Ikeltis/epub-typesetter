@@ -149,7 +149,9 @@ def _clean_ws(s: str) -> str:
 
 
 _BR = object()
-_ORDINAL_END = re.compile(r'(第[一二三四五六七八九十百千零〇两\d]+[章回节卷部篇编集幕场折]|chapter\s*[\divxlc]+)\s*$', re.I)
+# 章号（「第5章」）或起章号作用的词（「尾声」「楔子」）：后面换行接章名时补一个全角空格
+_ORDINAL_END = re.compile(r'(第[一二三四五六七八九十百千零〇两\d]+[章回节卷部篇编集幕场折]|chapter\s*[\divxlc]+|'
+                          r'^(序章|序幕|楔子|引子|尾声|终章|后记|番外))\s*$', re.I)
 _CJK = re.compile(r'[　-〿㐀-鿿＀-￯]')
 
 

@@ -268,6 +268,49 @@ def detect_poems(ctx: _Ctx) -> None:
         i = j
 
 
+VERSE_BREAK = re.compile(r'([，、；,;]|[^。！？…”」』）)\.!?：:])$')   # 诗句断行：逗号类结尾或句末无标点
+
+
+def detect_quoted_verse(ctx: _Ctx) -> None:
+    """原书 blockquote 里一句一段的歌、诗（分院帽的歌、校歌、谜语诗）：句子长短不一、不像古诗那样字数整齐，
+    detect_poems 认不出。同一个 blockquote 里连续的短句，多数在逗号处断行，就排成引诗（04 §4.7）。
+    报纸文章、公告是长段落，不会被认作诗。"""
+    blocks = ctx.blocks
+
+    def quote_box(b):
+        q = next((a for a in b.el.iterancestors() if a.tag == X + 'blockquote'), None)
+        if q is None or any('letter' in (a.get('class') or '') for a in q.iterancestors()):
+            return None
+        return (b.doc, q.getroottree().getpath(q))
+    i = 0
+    while i < len(blocks):
+        b = blocks[i]
+        key = quote_box(b) if b.role == 'quote' and b.unit < 0 and b.text and 'letter_box' not in b.attrs else None
+        if key is None:
+            i += 1
+            continue
+        run, j = [b], i + 1
+        while j < len(blocks) and blocks[j].role == 'quote' and blocks[j].unit < 0 and blocks[j].text \
+                and 'letter_box' not in blocks[j].attrs and quote_box(blocks[j]) == key:
+            run.append(blocks[j])
+            j += 1
+        lens = [len(_clean(c.text)) for c in run]
+        breaks = sum(1 for c in run if VERSE_BREAK.search(_clean(c.text)))
+        spoken = any(c.text.lstrip().startswith(('“', '「', '"')) for c in run)   # 引号开头：说话、广播，不是诗
+        # （用原文判断：_clean 会去掉引号）
+        verse = max(lens) <= 30 and sum(lens) / len(lens) <= 20 and (
+            len(run) >= 4 and breaks >= 0.4 * len(run) or                      # 多数在逗号处断行
+            len(run) >= 2 and max(lens) <= 16 and breaks >= 0.5 * len(run) or
+            not spoken and len(run) >= 4 and max(lens) <= 20 and max(lens) - min(lens) <= 8 or   # 句句长短相近
+            not spoken and len(run) in (2, 3) and max(lens) <= 18)            # 两三句的短诗（谜语）
+        if verse:
+            u = make_poem(ctx, run, None, None, 'B')
+            prev = ctx.nxt(run[0], -1)
+            if prev is not None and re.search(r'唱|歌', prev.text[-20:]):     # 「帽子开始唱起来：」：是歌（04 4.7.4.1）
+                ctx.an.units[u]['type'] = 'z3998:song'
+        i = j
+
+
 def make_poem(ctx: _Ctx, run: list, title, author, level: str, hinted: bool = False) -> int:
     """把一串诗行块（及可选的诗题、作者、出处）定为一首诗（04 §4.7）。"""
     all_lines = [(t, w) for c in run for t, w in _poem_lines(c)]
@@ -1009,7 +1052,7 @@ def detect_label_lists(ctx: _Ctx) -> None:
             c = blocks[j]
             if c.role == 'label' and c.unit < 0:
                 group.append((c, 'dt'))
-            elif c.role in ('para', 'info') and c.unit < 0 and c.text and 'letter_box' not in c.attrs \
+            elif c.role in ('para', 'info', 'quote') and c.unit < 0 and c.text and 'letter_box' not in c.attrs \
                     and not c.text.lstrip().startswith(('“', '「', '"')):
                 group.append((c, 'dd'))                    # 说明行（部长任期）也是标签的内容
             else:
@@ -1038,6 +1081,7 @@ def detect(book: Book, an, decisions: dict | None = None) -> None:
     detect_letter_boxes(ctx)                  # 在书信识别之后：框里没认成信的，才按称谓补
     detect_epigraphs(ctx)
     detect_label_lists(ctx)
+    detect_quoted_verse(ctx)                  # 在标签列表、信纸框之后：不抢它们的行
     detect_lists(ctx)
     detect_tables(ctx)
     detect_glossary(ctx)

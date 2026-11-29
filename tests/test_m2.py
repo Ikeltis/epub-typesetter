@@ -516,6 +516,32 @@ def test_entry_title_and_info_clusters():
     assert {c['role'] for c in built['clusters'] if 'sc2' in c['key']} == {'subsection'}
 
 
+def test_blockquote_paragraphs_and_quoted_songs():
+    """原书 blockquote 里套着的 <p> 都是引文（不再当正文）；一句一段、字数不齐的歌排成引诗（04 4.7.4.5），
+    引出语带「唱」的标 z3998:song；报纸文章仍是引文，引号开头的广播不算诗。"""
+    song = ''.join(f'<p>{t}</p>' for t in ('你们也许觉得我不算漂亮，', '但千万不要以貌取人，',
+                                            '如果你们能找到比我更漂亮的帽子，', '我可以把自己吃掉。'))
+    riddle = ''.join(f'<p>{t}</p>' for t in ('危险在眼前，安全在后方。', '我们中间有两个可以给你帮忙。',
+                                              '把它们喝下去，一个领你向前，', '另一个把你送回原来的地方。'))
+    body = XHTML11.format(title='正文', body=(
+        f'<h1>第1章 分院帽</h1><p>帽子开始唱起来：</p><blockquote>{song}</blockquote><p>帽子唱完歌后，全场掌声雷动。</p>'
+        f'<p>赫敏读道：</p><blockquote>{riddle}</blockquote><p>赫敏长长地嘘了口气。</p>'
+        '<p>那是一段报道。</p><blockquote><p>有关七月三十一日古灵阁非法闯入事件的调查仍在继续进行。普遍认为这是'
+        '不知名的黑势力男女巫师所为。古灵阁的妖精们今日再度强调未被盗走任何东西。</p></blockquote>'
+        '<p>广播响起：</p><blockquote><p>“七层，魔法体育运动司。”</p><p>“六层，魔法交通司。”</p></blockquote>'))
+    b = Book.load(make_epub({'OEBPS/Text/c1.xhtml': body, 'OEBPS/Text/c2.xhtml': None}))
+    rep = optimize(b)
+    out = Book.load(b.to_bytes())
+    assert compare_blocks(rep.analysis.blocks, REMOVED_ROLES, out).ok
+    xs = out.files['OEBPS/Text/chapter01.xhtml'].decode()
+    assert re.search(r'<blockquote class="poem-quote[^"]*" epub:type="z3998:song">.*?你们也许觉得我不算漂亮', xs, re.S)
+    assert re.search(r'<blockquote class="poem-quote[^"]*" epub:type="z3998:poem">.*?危险在眼前', xs, re.S)
+    assert re.search(r'<blockquote><p>有关七月三十一日', xs)                  # 文章：引文，不是诗
+    assert re.search(r'<blockquote><p>“七层', xs) and 'poem-quote' not in xs.split('广播响起')[1]
+    css = out.files['OEBPS/styles/typesetter.css'].decode()
+    assert '.poem-quote{ margin-top:.75em; margin-bottom:.75em; }' in css     # 引诗保留 blockquote 左缩进
+
+
 def _drama_scene(k: int) -> str:
     lines = [f'<p class="xj"><span class="c1">阿不思</span>　第{k}场第{j}句。</p>' for j in range(4)]
     lines += [f'<p class="xj">哈　利　第{k}场哈利说。</p>', f'<p class="xj">詹　姆　第{k}场詹姆说。</p>',

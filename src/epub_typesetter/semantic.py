@@ -798,6 +798,9 @@ def analyze(book: Book, decisions: dict | None = None) -> Analysis:
             b.role, b.reason = 'keep', f'<{_local(b.el.tag)}> 原样保留'
         elif _local(b.el.tag) == 'blockquote':
             b.role, b.reason = 'quote', '原有 <blockquote>'
+        elif any(a.tag == X + 'blockquote' for a in b.el.iterancestors()):
+            # blockquote 里套着若干 <p>（引的歌、诗、报纸文章、公告）：每段都是引文，不能当正文
+            b.role, b.reason = 'quote', '原有 <blockquote> 里的段落'
     # 原书正文与章末注释之间的分隔线：注释搬到书末后，这条线就孤零零留在章末，删去
     for b in blocks:
         if _local(b.el.tag) != 'hr' or b.role not in ('keep', 'para'):

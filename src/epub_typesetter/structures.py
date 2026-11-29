@@ -993,6 +993,41 @@ def detect_epigraphs(ctx: _Ctx) -> None:
         _mark_epigraph(ctx, [run], False, 'B')
 
 
+def detect_label_lists(ctx: _Ctx) -> None:
+    """用户在确认板上把某簇设为「标签」（04 4.10.3.12）：每个标签和其后的普通段落组成 dl——
+    标签为 dt，内容各为 dd。遇到标题、居中行、插图、引号开头的对话、版权信息行就结束；
+    不足两个标签的、版权页上的不成列表，标签还原成正文。"""
+    blocks = ctx.blocks
+    i = 0
+    while i < len(blocks):
+        b = blocks[i]
+        if b.role != 'label' or b.unit >= 0:
+            i += 1
+            continue
+        group, j = [], i
+        while j < len(blocks) and blocks[j].doc == b.doc:
+            c = blocks[j]
+            if c.role == 'label' and c.unit < 0:
+                group.append((c, 'dt'))
+            elif c.role == 'para' and c.unit < 0 and c.text and 'letter_box' not in c.attrs \
+                    and not c.text.lstrip().startswith(('“', '「', '"')):
+                group.append((c, 'dd'))
+            else:
+                break
+            j += 1
+        labels = [c for c, part in group if part == 'dt']
+        near_meta = any(x.role == 'meta' for x in blocks[j:j + 3] if x.doc == b.doc)
+        if len(labels) >= 2 and not near_meta:
+            u = ctx.unit('dl', labels[0], level='A', glossary=False)
+            for c, part in group:
+                c.role, c.unit, c.part, c.reason = 'dl', u, part, '标签' if part == 'dt' else '标签后的内容'
+                c.attrs['label_list'] = True
+        else:
+            for c in labels:
+                c.role, c.reason = 'para', '标签（不成列表）'
+        i = max(j, i + 1)
+
+
 def detect(book: Book, an, decisions: dict | None = None) -> None:
     ctx = _Ctx(book, an)
     detect_source_lists(ctx)
@@ -1002,6 +1037,7 @@ def detect(book: Book, an, decisions: dict | None = None) -> None:
     detect_letters(ctx)
     detect_letter_boxes(ctx)                  # 在书信识别之后：框里没认成信的，才按称谓补
     detect_epigraphs(ctx)
+    detect_label_lists(ctx)
     detect_lists(ctx)
     detect_tables(ctx)
     detect_glossary(ctx)

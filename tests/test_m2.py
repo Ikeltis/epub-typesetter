@@ -452,6 +452,37 @@ def test_reader_specific_stuff_removed():
     assert 'META-INF/encryption.xml' not in out.files and 'OEBPS/Fonts/dk.ttf' not in out.files
 
 
+def test_label_cluster_becomes_definition_list():
+    """确认板把一簇设为「标签」（04 4.10.3.12）：标签和其后的普通段落组成 dl；
+    引号开头的对话处结束；只有一个标签的不成列表。"""
+    from epub_typesetter import board
+    from epub_typesetter.semantic import cluster_key
+    body = XHTML11.format(title='正文', body=(
+        '<h1>第1章 考试</h1><p>她拟定的时间表写道：</p>'
+        '<p class="xchar">星期一</p><p>9点，算术占卜</p><p>9点，变形</p>'
+        '<p class="xchar">午餐</p><p>1点，魔咒</p><p>1点，古代如尼文</p>'
+        '<p>“赫敏？”罗恩小心地问道。</p><p>后来又过了很久。</p>'
+        '<h1>第2章 按语</h1><p class="xchar">编辑有话要说：</p><p>魔法世界存在既黑暗又危险的一面。</p>'))
+    epub = make_epub({'OEBPS/Text/c1.xhtml': body, 'OEBPS/Text/c2.xhtml': None})
+    an = analyze(Book.load(epub))
+    d = board.empty()
+    for b in an.blocks:
+        if b.el.get('class') == 'xchar':
+            d['clusters'][cluster_key(b)] = 'label'
+    b = Book.load(epub)
+    rep = optimize(b, decisions=d)
+    out = Book.load(b.to_bytes())
+    assert compare_blocks(rep.analysis.blocks, REMOVED_ROLES, out).ok
+    xs = ''.join(out.files[p].decode() for p in out.files if p.endswith('.xhtml'))
+    assert '<dl><dt>星期一</dt><dd>9点，算术占卜</dd><dd>9点，变形</dd><dt>午餐</dt><dd>1点，魔咒</dd>' \
+           '<dd>1点，古代如尼文</dd></dl>' in xs
+    assert '<p>“赫敏？”罗恩小心地问道。</p>' in xs                           # 对话不进列表
+    assert '<dt>编辑有话要说：</dt>' not in xs and '编辑有话要说：</p>' in xs   # 只有一个标签：不成列表
+    built = board.build(rep.analysis, rep.rebuild.head_kind, d)
+    roles = {c['role'] for c in built['clusters'] if 'xchar' in c['key']}
+    assert roles == {'label'} and any(r['value'] == 'label' for r in built['roles'])   # 确认板上仍显示「标签」
+
+
 def _drama_scene(k: int) -> str:
     lines = [f'<p class="xj"><span class="c1">阿不思</span>　第{k}场第{j}句。</p>' for j in range(4)]
     lines += [f'<p class="xj">哈　利　第{k}场哈利说。</p>', f'<p class="xj">詹　姆　第{k}场詹姆说。</p>',

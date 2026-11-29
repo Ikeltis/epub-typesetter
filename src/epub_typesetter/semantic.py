@@ -355,7 +355,8 @@ def _link_only(el) -> bool:
 
 # 用户可以整簇改的角色（确认板的选项）；chapter / section 是标题的两档
 REASSIGNABLE = ('para', 'quote', 'center', 'right', 'heading', 'junk', 'meta')
-CLUSTER_ROLES = ('para', 'quote', 'center', 'right', 'chapter', 'section', 'meta', 'junk')
+# label：「标签＋内容」的标签（演职员表的职务、时间表的日期……），结构识别时与其后的内容组成 dl（04 4.10.3.12）
+CLUSTER_ROLES = ('para', 'quote', 'center', 'right', 'chapter', 'section', 'meta', 'junk', 'label')
 
 
 def cluster_key(b: Block) -> str:

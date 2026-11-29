@@ -210,6 +210,45 @@ def _drop_keep_tail(node: etree._Element) -> None:
     parent.remove(node)
 
 
+_PAREN = re.compile(r'^\s*[（(][^（()）]*[）)]\s*$')
+
+
+def _inline_stage(p: etree._Element) -> None:
+    """台词里整段括号的行内元素（原书给动作提示上了颜色、字体：「（避开爸爸的瞪视）」）→ span.stage
+    （04 4.9.3.1），去掉原来的强调色、字体类，由剧本模板统一成楷体。"""
+    for sp in list(p.iter(X + 'span')):
+        if sp.get('class') and 'persona' not in sp.get('class').split() and len(sp) == 0 \
+                and _PAREN.match(sp.text or ''):
+            sp.attrib.clear()
+            sp.set('class', 'stage')
+            sp.set(EPUB + 'type', 'z3998:stage-direction')
+
+
+def _drop_chars(el: etree._Element, n: int) -> None:
+    """从 el 的内容开头按文字删掉 n 个字符，跨越子元素；删空了的子元素（只剩空白）连同它一起去掉。"""
+    def eat(s: str | None) -> str | None:
+        nonlocal n
+        if not s or n <= 0:
+            return s
+        k = min(n, len(s))
+        n -= k
+        return s[k:] or None
+
+    def walk(node) -> None:
+        nonlocal n
+        node.text = eat(node.text)
+        for c in list(node):
+            if n <= 0:
+                return
+            if isinstance(c.tag, str) and c.tag != X + 'img':
+                walk(c)
+            c.tail = eat(c.tail)
+            if isinstance(c.tag, str) and c.tag != X + 'img' and not len(c) and not (c.text or '').strip() \
+                    and not c.get('id'):
+                _drop_keep_tail(c)
+    walk(el)
+
+
 def _unwrap(node: etree._Element) -> None:
     """拆掉元素外壳，里面的文字和子元素留在原处。"""
     parent = node.getparent()
@@ -1405,15 +1444,26 @@ class Rebuilder:
             self.inline(b.el, e)
             return e
         name = b.attrs['persona']
+        if b.attrs.get('cont'):                       # 同一人接着说、原书不重写名字：不补名字，缩进对齐台词正文
+            e = _el('p', {'class': 'dialogue dialogue-cont'})
+            self.inline(b.el, e)
+            _inline_stage(e)
+            return e
         self.persona_len = max(getattr(self, 'persona_len', 2), min(4, len(name)))
         e = _el('p', {'class': 'dialogue dialogue-run'})
         sp = _el('span', {'class': 'persona', EPUB + 'type': 'z3998:persona'}, name)
         e.append(sp)
         body = _el('p')
-        self.inline(b.el, body, re.compile('^' + re.escape(name) + '[：:　]'))
+        raw = b.attrs.get('persona_src', name)         # 原文写法（可能字间带全角空格），从台词开头剥掉
+        self.inline(b.el, body)
+        lead = ''.join(body.itertext())
+        cut = len(lead) - len(lead.lstrip())
+        if lead[cut:].startswith(raw) and lead[cut + len(raw):cut + len(raw) + 1] in ('：', ':', '　'):
+            _drop_chars(body, cut + len(raw) + 1)        # 名字可能套在 span 里（原书给角色名单独上样式）
         sp.tail = '：' + (body.text or '')
         for c in list(body):
             e.append(c)
+        _inline_stage(e)
         return e
 
     def _render_gloss(self, group: list[Block]) -> etree._Element:

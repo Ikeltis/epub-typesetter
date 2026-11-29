@@ -1,5 +1,5 @@
 /* tpl:letter（04） */
-.letter{ margin:1.2em 0; }
+.letter{ margin-top:1.2em; margin-bottom:1.2em; }    /* 只设上下：blockquote.letter 保留引文的左缩 2em，整封信与叙述分开 */
 section.letter > .letter-title{ margin:1em 0 .8em; font-size:1.15em; text-align:center; }
 .letter-date{ margin-left:.5em; font-size:.75em; font-family:"Kaiti SC","STKaiti","KaiTi",serif; }
 .letter p.dateline{ margin:.5em 0; text-indent:0; text-align:right; }

@@ -450,3 +450,64 @@ def test_reader_specific_stuff_removed():
     assert 'duokan' not in opf_out and 'dk.ttf' not in opf_out
     assert 'unique-identifier="pub-id"' in opf_out and 'id="pub-id"' in opf_out
     assert 'META-INF/encryption.xml' not in out.files and 'OEBPS/Fonts/dk.ttf' not in out.files
+
+
+def _drama_scene(k: int) -> str:
+    lines = [f'<p class="xj"><span class="c1">阿不思</span>　第{k}场第{j}句。</p>' for j in range(4)]
+    lines += [f'<p class="xj">哈　利　第{k}场哈利说。</p>', f'<p class="xj">詹　姆　第{k}场詹姆说。</p>',
+              f'<p class="xj">莉　莉　第{k}场莉莉说。</p>']
+    return (f'<h1>第{k}场</h1><p class="l block">〔一个繁忙的车站，第{k}场。</p>' + ''.join(lines) +
+            '<p class="l block">〔莉莉朝他们奔去。</p><p class="xi">罗恩舅舅！</p>'
+            f'<p class="xj">阿不思　（抬头看着妈妈）你们会写信吗？</p>' +
+            ('<p class="xj">波利·查普曼　阿不思·波特。</p>' if k == 1 else ''))
+
+
+def test_script_spaced_names_open_bracket_stage_and_continuation():
+    """剧本（用户确认后）：两字名字间带全角空格、只有开括号的舞台说明、只出场一次的路人、
+    被说明隔开后同一人接着说（续段）、名字套在 span 里、台词里的行内动作说明。"""
+    body = XHTML11.format(title='剧', body=''.join(_drama_scene(k) for k in range(1, 4)))
+    epub = make_epub({'OEBPS/Text/c1.xhtml': body, 'OEBPS/Text/c2.xhtml': None})
+    b = Book.load(epub)
+    rep = optimize(b, decisions={'kinds': {'s-script': True}})
+    out = Book.load(b.to_bytes())
+    bc = compare_blocks(rep.analysis.blocks, REMOVED_ROLES, out)
+    assert bc.ok, bc.summary()
+    xs = ''.join(out.files[p].decode() for p in out.files if p.endswith('.xhtml') and 'chapter' in p)
+    persona = lambda n: f'<span class="persona" epub:type="z3998:persona">{n}</span>：'
+    assert persona('阿不思') + '第1场第0句。' in xs                          # 名字在 span 里也剥掉，不重复
+    assert persona('哈利') + '第1场哈利说。' in xs and persona('詹姆') + '第1场詹姆说。' in xs   # 字间空格去掉
+    assert persona('波利·查普曼') + '阿不思·波特。' in xs                    # 只出场一次的路人
+    assert '<p class="stage" epub:type="z3998:stage-direction">〔一个繁忙的车站，第1场。</p>' in xs   # 不补闭括号
+    assert '<p class="dialogue dialogue-cont">罗恩舅舅！</p>' in xs            # 续段：不补名字
+    assert '<span class="stage" epub:type="z3998:stage-direction">（抬头看着妈妈）</span>' in xs or \
+        persona('阿不思') + '（抬头看着妈妈）' in xs
+    assert '阿不思：阿不思' not in xs.replace('</span>', '')
+
+
+def test_letter_style_runs_without_container():
+    """原书用信件类名排、但没有信纸容器的信和字条：认出这本书的信件类名后，连续一串整体排成书信框；
+    没有称谓的（信封上的地址）只借书信样式；框里「哈利——」「亲爱的哈利，」这样的称谓也认。"""
+    letter = ('<p class="srm">亲爱的哈利：</p><p class="script">信文一。</p><p class="script">信文二。</p>'
+              '<p class="script">此致</p><p class="slk" style="text-align:right">海格</p>')
+    body = XHTML11.format(title='正文', body=(
+        f'<h1>第1章 来信</h1><p>他读道：</p>{letter}<p>他又读：</p>{letter}'
+        '<p>信封上写着：</p><p class="script">萨里郡小惠金区</p><p class="script">女贞路4号</p>'
+        '<p class="script">楼梯下的储物间</p><p>信封是用羊皮纸做的。</p>'
+        '<p>纸条上写着：</p><p class="script">哈利——</p><p class="script">我马上就飞到北方来。</p>'
+        '<p class="slk" style="text-align:right">小天狼星</p><p>哈利抬头望着罗恩。</p>'))
+    b = Book.load(make_epub({'OEBPS/Text/c1.xhtml': body, 'OEBPS/Text/c2.xhtml': None}))
+    rep = optimize(b)
+    out = Book.load(b.to_bytes())
+    bc = compare_blocks(rep.analysis.blocks, REMOVED_ROLES, out)
+    assert bc.ok, bc.summary()
+    xs = out.files['OEBPS/Text/chapter01.xhtml'].decode()
+    boxes = re.findall(r'<blockquote class="letter"[^>]*>.*?</blockquote>', xs, re.S)
+    assert len(boxes) == 4
+    env = next(x for x in boxes if '女贞路4号' in x)
+    assert 'z3998:letter' not in env and '萨里郡小惠金区' in env and '楼梯下的储物间' in env
+    note = next(x for x in boxes if '我马上就飞到北方来' in x)
+    assert 'z3998:letter' in note and '<p class="salutation" epub:type="z3998:salutation">哈利——</p>' in note
+    assert '<p class="signature" epub:type="z3998:sender z3998:signature">小天狼星</p>' in note
+    assert '信封是用羊皮纸做的' not in ''.join(boxes)                       # 框外的叙述不进框
+    css = out.files['OEBPS/styles/typesetter.css'].decode()
+    assert '.letter{ margin-top:1.2em; margin-bottom:1.2em; }' in css         # 不覆盖 blockquote 的左缩进

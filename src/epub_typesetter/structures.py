@@ -39,6 +39,8 @@ POEM_HINT = re.compile(r'poem|stanza|verse|shige|shici|\bshi\b|\bci\b|gatha', re
 INTRO_END = re.compile(r'[：:]\s*$')
 
 SALUTATION = re.compile(r'^[^，。！？；\s]{1,16}[：:]$')
+# 信纸框里的称谓：冒号或破折号结尾的短行；「亲爱的罗恩，还有哈利，如果你也在：」「亲爱的哈利，」也算
+BOX_SALUTATION = re.compile(r'^[^，。！？；\s：:—]{1,16}([：:]|——)$|^(亲爱的|尊敬的|敬爱的)[^。！？]{1,20}[：:，,]$')
 ADDRESS = re.compile(r'^(亲爱的|尊敬的|敬爱的)|先生|兄|弟|姊|姐|妹|君|女士|夫人|小姐|同志|老师|教授|吾儿|儿|爸|妈|父亲|母亲|'
                      r'大人|院长|校长|足下|左右|赐鉴|钧鉴|台鉴|惠鉴|大鉴|雅鉴|如晤|见字|吾爱|宝贝|阁下|诸位|同学')
 VALEDICTION = re.compile(r'^(此致|专此|匆此|即颂|顺颂|并颂|敬颂|此布|谨此|肃此|草此|余容|祝你|祝您|祝)')
@@ -57,8 +59,12 @@ LOT_TITLE = re.compile(r'^(表格|表)(目录|目次|索引|一览)$')
 GLOSSARY_TITLE = re.compile(r'^(术语表|名词解释|词汇表|译名对照表?|人名对照表?|名词对照表?|术语)$')
 TABLE_CAPTION = re.compile(r'^(表|table)\s*[\d一二三四五六七八九十]', re.I)
 TABLE_NOTE = re.compile(r'^注[：:]')
-DIALOGUE = re.compile(r'^([^，。！？：:\s（(“”「」]{1,6})[：:　]\S')
+DIALOGUE = re.compile(r'^([^，。！？：:\s（(“”「」]{1,10})[：:　]\S')   # 名字长度再由 _speaker 的 longest 限
 STAGE = re.compile(r'[（(〔［].+[）)〕］]')
+NAME_ONLY = re.compile(r'^[^\s，。！？：:；、“”「」（）()…—!?,.·]{1,10}$')   # 单独一行、没有标点的角色名
+STAGE_OPEN = re.compile(r'^[〔［]')            # 只有开括号的整段说明（〔〕［］只用于说明；（）开头常是台词里的动作，不算）
+# 字间加全角空格对齐的两三字角色名：「哈　利　詹姆，别再说了。」
+SPACED_NAME = re.compile(r'^((?:[^\s，。！？：:（(“”「」〔［]　){1,2}[^\s，。！？：:（(“”「」〔［])　(?=\S)')
 TERM_LINE = re.compile(r'^([^，。！？：:\s]{1,12})[：:—]+\S')
 
 PLAIN = ('para', 'quote', 'center', 'right')
@@ -527,21 +533,84 @@ def detect_glossary(ctx: _Ctx) -> None:
                                        f'（04 4.19.1.8，需确认）', lines)
 
 
+def _speaker(text: str, longest: int = 6) -> tuple[str, str] | None:
+    """台词开头的角色名 → (规范名, 原文写法)。两字名为了和三字名对齐常在字间加全角空格（「哈　利　詹姆……」），
+    规范名去掉空格（04 4.9.2.6），原文写法用来从台词里剥掉名字。longest：名字最长几个字。"""
+    m = SPACED_NAME.match(text)
+    if m:
+        return m.group(1).replace('　', ''), m.group(1)
+    m = DIALOGUE.match(text)
+    return (m.group(1), m.group(1)) if m and len(m.group(1)) <= longest else None
+
+
+def _stage_line(text: str) -> bool:
+    """整段舞台说明：括号成对包住整段，或以括号开头（有的书只写开括号「〔一个繁忙的车站……」）。"""
+    return bool(STAGE.fullmatch(text) or STAGE_OPEN.match(text))
+
+
 def detect_script(ctx: _Ctx) -> None:
     """剧本、问答体只建议（04 §4.9 识别信号：全为 C 级）。"""
     per_doc: dict[str, list] = {}
     for b in ctx.blocks:
         if b.role in ('para', 'quote'):
             per_doc.setdefault(b.doc, []).append(b)
-    for doc, paras in per_doc.items():
+    # 全剧的角色表：先找明显是剧本的文件（同一角色名开头的段落占七成以上），在这些文件里出现 3 次以上的名字；
+    # 配角在某一场只说一两句，按单个文件数会漏
+    def named(paras):
+        return Counter(sp[0] for b in paras if (sp := _speaker(b.text)))
+    cast_count: Counter = Counter()
+    for paras in per_doc.values():
         if len(paras) < 10:
             continue
-        names = Counter(m.group(1) for b in paras if (m := DIALOGUE.match(b.text)))
-        hits = sum(n for name, n in names.items() if n >= 3)
-        if hits >= 0.7 * len(paras):
+        names = named(paras)
+        stages = sum(1 for b in paras if _stage_line(b.text))
+        if sum(n for n in names.values() if n >= 3) >= 0.7 * max(1, len(paras) - stages):
+            cast_count.update(names)
+    book_cast = {n for n, k in cast_count.items() if k >= 3}
+    if not book_cast:
+        return
+    # 全剧台词是否统一用「名字＋全角空格」（而不是冒号）：是的话路人台词也按这个写法认
+    seps = Counter(b.text[len(sp[1]):len(sp[1]) + 1] for paras in per_doc.values() for b in paras
+                   if (sp := _speaker(b.text)) and sp[0] in book_cast)
+    fw_style = seps['　'] >= 0.8 * max(1, sum(seps.values()))
+    LONG = 10                                   # 路人全名（「多洛雷斯·乌姆里奇」）最长几个字
+
+    def walk_on(b) -> str | None:
+        """只出场一两次的路人台词（「波利·查普曼　阿不思·波特。」）：全剧统一用「名字＋全角空格」时，按这个写法认。"""
+        sp = _speaker(b.text, LONG)
+        if sp and fw_style and sp[0] not in book_cast and b.text[len(sp[1]):len(sp[1]) + 1] == '　':
+            return sp[0]
+        return None
+    for doc, paras in per_doc.items():
+        if len(paras) < 3:
+            continue
+        names = named(paras)
+        extra = {n for b in paras if (n := walk_on(b))}
+        hits = sum(n for name, n in names.items() if name in book_cast) + sum(1 for b in paras if walk_on(b))
+        stages = sum(1 for b in paras if _stage_line(b.text))
+        # 台词和舞台说明合起来占七成以上；整场几乎只有说明（换场、时间跳跃）的也算，但至少要有一句台词或三段说明
+        if hits + stages >= 0.7 * len(paras) and (hits >= 1 or stages >= 3):
             top = '、'.join(n for n, _ in names.most_common(3))
-            cast = [n for n, k in names.items() if k >= 3]
-            members = [b for b in paras if (m := DIALOGUE.match(b.text)) and m.group(1) in cast or STAGE.fullmatch(b.text)]
+            cast = sorted({n for n in names if n in book_cast} | extra)
+            members, spoken, prev_kind = [], False, ''
+            for b in paras:
+                sp = _speaker(b.text, LONG)
+                if _stage_line(b.text):
+                    kind = 'stage'
+                elif sp and sp[0] in cast:
+                    kind, spoken = 'line', True
+                elif spoken and b.text and prev_kind in ('stage', 'line', 'cont') and b.text.strip() not in cast \
+                        and not NAME_ONLY.match(b.text.strip()) and not b.text.lstrip().startswith(('“', '「', '"')):
+                    # 没有标点的短行是单独一行的角色名（「书」，后面是它念的诗）；引号开头的是显示出来的字
+                    # （墙上出现的「“我要让黑魔法重生……”」），都不是续段
+                    kind = 'cont'           # 同一人被舞台说明隔开后接着说，原书不重写名字（04 4.9.2.10）
+                else:
+                    # 单独一行的角色名（「书」「分院帽」，后面是唱词）等：不是台词，也打断续段——
+                    # 之后要重新出现带名字的台词，才再认续段，免得把唱词算到前一个人头上
+                    kind, spoken = '', False
+                if kind:
+                    members.append(b)
+                prev_kind = kind
             ctx.suggest('script', paras[0], f'{hits}/{len(paras)} 段是「角色名：台词」（{top}…），疑似剧本或问答体；'
                                             f'确认后按 04 §4.9 写法 B 改写', members, cast=cast)
 
@@ -600,12 +669,18 @@ def apply_decisions(ctx: _Ctx, decisions: dict) -> None:
                 b.verify = term + re.sub(r'^[：:—]+', '', _vtext(b).strip()[len(term):])
         elif sg['kind'] == 'script' and blocks:
             u = ctx.unit('script', blocks[0], level='C', cast=sg.get('cast', []))
+            last = None                         # 上一个说话人：续段归他
             for b in blocks:
-                m = DIALOGUE.match(b.text)
-                if m and m.group(1) in sg.get('cast', []):
-                    name = m.group(1)
-                    b.role, b.unit, b.attrs['persona'] = 'dialogue', u, name
-                    b.verify = name + '：' + _vtext(b).strip()[len(name) + 1:]
+                sp = _speaker(b.text, 10)
+                if _stage_line(b.text):
+                    b.role, b.unit = 'stage', u
+                elif sp and sp[0] in sg.get('cast', []):
+                    name, raw = sp
+                    b.role, b.unit, b.attrs['persona'], b.attrs['persona_src'] = 'dialogue', u, name, raw
+                    b.verify = name + '：' + _vtext(b).strip()[len(raw) + 1:]
+                    last = name
+                elif last is not None:
+                    b.role, b.unit, b.attrs['persona'], b.attrs['cont'] = 'dialogue', u, last, True
                 else:
                     b.role, b.unit = 'stage', u
 
@@ -734,6 +809,55 @@ def _icon_sized(book: Book, b) -> bool:
     return True
 
 
+def _letter_style_runs(ctx: _Ctx, next_id: int) -> None:
+    """原书用信件专用的段落类名排、但没有信纸容器的信、字条、信封、请柬：
+    先看书信识别的结果——一个类名有 5 块以上、至少三成认成了信的一部分，就是这本书的「信件类名」；
+    再把连续用信件类名排的一串（加上同一封信的其他部分、紧跟的靠右短行：署名、日期）当一个信纸框。"""
+    blocks = ctx.blocks
+
+    def cls(b):
+        c = b.el.get('class')
+        return f'{_local(b.el)}.{c}' if c else None
+    total, as_letter = Counter(), Counter()
+    for b in blocks:
+        if (k := cls(b)) is not None:
+            total[k] += 1
+            as_letter[k] += b.role == 'letter'
+    letter_cls = {k for k, n in total.items() if n >= 5 and as_letter[k] >= 0.3 * n}
+    if not letter_cls:
+        return
+    ok = lambda b: 'letter_box' not in b.attrs and b.unit < 0 or b.role == 'letter'
+    i = 0
+    while i < len(blocks):
+        b = blocks[i]
+        if 'letter_box' in b.attrs or cls(b) not in letter_cls or b.role not in PLAIN + ('letter',) or not ok(b):
+            i += 1
+            continue
+        run, units = [b], {b.unit} if b.role == 'letter' else set()
+        j = i + 1
+        while j < len(blocks) and blocks[j].doc == b.doc and 'letter_box' not in blocks[j].attrs:
+            c = blocks[j]
+            same_letter = c.role == 'letter' and c.unit in units
+            styled = cls(c) in letter_cls and c.role in PLAIN + ('letter',) and ok(c)
+            sign = c.role in ('right', 'letter') and len(c.text) <= 30 and \
+                (c.role == 'right' or c.part in ('signature', 'date', 'closing', 'valediction', 'postscript'))
+            if not (same_letter or styled or sign):
+                break
+            run.append(c)
+            if c.role == 'letter':
+                units.add(c.unit)
+            j += 1
+        k = i - 1                                   # 往前补同一封信已认出的部分（称谓用了别的类名）
+        while k >= 0 and blocks[k].doc == b.doc and 'letter_box' not in blocks[k].attrs \
+                and blocks[k].role == 'letter' and blocks[k].unit in units:
+            run.insert(0, blocks[k])
+            k -= 1
+        for c in run:
+            c.attrs['letter_box'] = next_id
+        next_id += 1
+        i = j
+
+
 def detect_letter_boxes(ctx: _Ctx) -> None:
     """原书标明是信纸的容器（class 含 letter，常画成带框的信纸）：框里的块记同一个 letter_box 编号，
     重建时整框排成书信（blockquote.letter，楷体），框内的列表、小标题照常各按各的格式。
@@ -749,6 +873,7 @@ def detect_letter_boxes(ctx: _Ctx) -> None:
             continue
         k = box_of.setdefault(id(box), len(box_of))
         b.attrs['letter_box'] = k
+    _letter_style_runs(ctx, len(box_of))
     # 框里图后的居中短行是框内的小标题（「制服」），不是图注
     for b in ctx.blocks:
         if b.role == 'caption' and 'letter_box' in b.attrs and b.el.tag != X + 'figcaption':
@@ -770,9 +895,15 @@ def detect_letter_boxes(ctx: _Ctx) -> None:
         if any(b.role == 'letter' for b in group):
             continue
         first = next((b for b in group if b.text), None)
-        if first is not None and _salutation(first):
+        # 框已经表明这是信，称谓不必带「亲爱的」「先生」：「哈利：」「哈利——」这样的短行也算
+        if first is not None and first.role in PLAIN and first.unit < 0 and (
+                _salutation(first) or BOX_SALUTATION.match(first.text)):
             u = ctx.unit('letter', first, level='A')
             first.role, first.unit, first.part, first.reason = 'letter', u, 'salutation', '信纸里的称谓'
+            for b in reversed(group):                # 信尾靠右的短行：署名（04 4.8.4.2）
+                if b.role != 'right' or b.unit >= 0 or len(b.text) > 30:
+                    break
+                b.role, b.unit, b.part, b.reason = 'letter', u, 'signature', '信纸里的署名'
 
 
 # ---------- 题记、献辞（04 §4.6.2、4.6.3、4.6.5） ----------

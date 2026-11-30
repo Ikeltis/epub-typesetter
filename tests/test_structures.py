@@ -346,8 +346,8 @@ def test_mutual_link_notes_bare_digits_and_shared_labels():
              '<p class="zhu"><a id="bz1" href="c1.xhtml#z1">[1]</a><a id="bz2" href="c1.xhtml#z2">[2]</a>《某书》，某社出版。</p>')
     out, rep, _ = rebuild(body, notes)
     assert rep.rebuild.notes == 1                                   # 两个注号共用一条注文
-    _, back = find(out, lambda e: e.tag == X + 'a' and e.get('id') == 'note-1')
-    assert ''.join(back.getparent().itertext()).startswith('1 《某书》')     # 开头的「[1][2]」都去掉
+    _, note = find(out, lambda e: e.tag == X + 'p' and e.get('id') == 'note-1')
+    assert ''.join(note.itertext()).startswith('1 《某书》')     # 开头的「[1][2]」都去掉
     refs = [a for r in docs(out).values() for a in r.iter(X + 'a') if a.get('class') == 'noteref']
     assert [a.get('id') for a in refs] == ['noteref-1', 'noteref-1-2']
     assert ('note-head', '第一章　注释') in rep.rebuild.removed
@@ -475,8 +475,8 @@ def test_board_drop_chapter_keeps_notes_cited_elsewhere():
     assert not any('第二章' in t for t in nav_labels(out))
     assert ('dropped', '第二章独有的文字，要删掉的。') in rep.rebuild.removed
     assert rep.rebuild.notes == 1
-    _, back = find(out, lambda e: e.tag == X + 'a' and e.get('id') == 'note-1')
-    assert ''.join(back.getparent().itertext()).startswith('1 《某书》')
+    _, note = find(out, lambda e: e.tag == X + 'p' and e.get('id') == 'note-1')
+    assert ''.join(note.itertext()).startswith('1 《某书》')
     _, p = find(out, lambda e: e.tag == X + 'p' and '下一章' in ''.join(e.itertext()))
     assert not any(a.get('href') and 'noteref' not in (a.get('class') or '') for a in p.iter(X + 'a'))
     heads = {h['text']: h for h in bd['heads']}

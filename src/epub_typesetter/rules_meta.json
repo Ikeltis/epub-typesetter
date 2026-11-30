@@ -669,7 +669,7 @@
   "SEM-031": {
    "priority": "P0",
    "title": "注号与注文 id",
-   "description": "注号与注文 id：注号 `a` 的 id 是 `noteref-N`，注文开头回链 `a` 的 id 是 `note-N`，N 与注序号相同（全书流水号）；同一条注被多处引用时，第一处 `noteref-N`，之后 `noteref-N-2`、`noteref-N-3`，所有注号的 `href` 都指向同一个 `note-N`，回链只指第一处",
+   "description": "注号与注文 id：注号 `a` 的 id 是 `noteref-N`，注文段落 `p.endnote` 的 id 是 `note-N`（不写在开头的回链上），N 与注序号相同（全书流水号）；同一条注被多处引用时，第一处 `noteref-N`，之后 `noteref-N-2`、`noteref-N-3`，所有注号的 `href` 都指向同一个 `note-N`，回链只指第一处",
    "severity": "error",
    "fix_level": "auto",
    "spec": [

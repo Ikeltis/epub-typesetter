@@ -104,7 +104,9 @@ def test_rebuild_structure_and_text_kept():
     assert en.find(f'.//{X}ol') is None and en.find(f'.//{X}li') is None
     note = en.find(f".//{X}p[@class='endnote']")
     back = note[0]
-    assert back.get('id') == 'note-1' and back.get('class') == 'backlink' and back.text == '1'
+    # id 在段落上（Apple Books 弹窗显示目标元素：目标是编号链接就只剩一个数字）
+    assert note.get('id') == 'note-1' and back.get('id') is None
+    assert back.get('class') == 'backlink' and back.text == '1'
     assert back.get('href') == 'chapter01.xhtml#noteref-1' and back.get(EPUB_T) == 'backlink'
     assert note.text is None and ''.join(note.itertext()) == '1 这是注释内容。'      # 编号不重复、段末无 ↩
     assert '↩' not in ''.join(en.itertext())
@@ -222,8 +224,8 @@ def test_vertical_endnote_number_not_doubled():
     assert rep.analysis.vertical and rep.rebuild.notes == 1
     out = Book.load(b.to_bytes())
     notes = next(out.files[p].decode() for p in out.files if p.endswith('endnotes.xhtml'))
-    note = re.search(r'<p class="endnote">.*?</p>', notes, re.S).group(0)
-    assert re.search(r'<a id="note-1"[^>]*><span class="tcy">1</span></a> 目前香港警察職級由低至高。</p>', note), note
+    note = re.search(r'<p class="endnote" id="note-1">.*?</p>', notes, re.S).group(0)
+    assert re.search(r'<a class="backlink"[^>]*><span class="tcy">1</span></a> 目前香港警察職級由低至高。</p>', note), note
 
 
 def test_vertical_book_keeps_horizontal_page():
@@ -318,8 +320,8 @@ def test_parts_chapters_multiref_and_multiblock_notes():
     ids = [a.get('id') for p in ('chapter01.xhtml', 'chapter02.xhtml')
            for a in out.tree('OEBPS/Text/' + p).getroot().iter(X + 'a') if a.get('class') == 'noteref']
     assert ids == ['noteref-1', 'noteref-1-2']
-    back = out.tree('OEBPS/Text/endnotes.xhtml').getroot().find(f".//{X}a[@id='note-1']")
-    first = back.getparent()
+    first = out.tree('OEBPS/Text/endnotes.xhtml').getroot().find(f".//{X}p[@id='note-1']")
+    back = first[0]
     cont = first.getnext()
     assert first.get('class') == 'endnote' and ''.join(first.itertext()).startswith('1 注文第一段')
     assert cont.get('class') == 'endnote-cont' and cont.text.startswith('注文第二段')   # 多段注：续段紧跟
@@ -482,10 +484,10 @@ def test_image_noteref_with_linked_note_body():
     assert 'class="noteref"' in ch and 'href="endnotes.xhtml#note-1"' in ch
     assert '马约卡岛，在西地中海' not in ch                          # 注文不再留在章末
     notes = out.files['OEBPS/Text/endnotes.xhtml'].decode()
-    assert notes.count('<p class="endnote"><a id="note-') == 3
+    assert notes.count('<p class="endnote" id="note-') == 3
 
     def note(n):
-        return re.search(r'<p class="endnote"><a id="note-%d".*?</p>' % n, notes, re.S).group(0)
+        return re.search(r'<p class="endnote" id="note-%d">.*?</p>' % n, notes, re.S).group(0)
     assert '>2</a> 马约卡岛，在西地中海，属西班牙。' in note(2)          # 旧回链拆掉，只留文字
     assert 'backlink' in note(2) and '↩' not in notes
     # 标题里的注号也配上；目录文字不带注号编号

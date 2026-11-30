@@ -1587,13 +1587,15 @@ class Rebuilder:
         sec = etree.SubElement(body, X + 'section', {'id': 'endnotes', 'class': 'endnotes',
                                                      EPUB + 'type': 'endnotes', 'role': 'doc-endnotes'})
         etree.SubElement(sec, X + 'h2', {'id': 'endnotes-title', 'class': 'chapter-title'}).text = '注释'   # h1 只给书名页
-        # 每条注：<p class="endnote"><a id="note-N" class="backlink" href="…#noteref-N">N</a> 注文</p>，
+        # 每条注：<p class="endnote" id="note-N"><a class="backlink" href="…#noteref-N">N</a> 注文</p>，
         # 多段注的后续块带 endnote-cont 紧跟其后。不用 SE 的 ol/li + 段末 ↩：Kindle（calibre 转的 AZW3）
-        # 弹窗找不到一条注的边界，会连下一条一起显示；亚马逊官方书的写法是「开头的注号即回链、弹窗目标」（04 §4.12）
+        # 弹窗找不到一条注的边界，会连下一条一起显示；亚马逊官方书的写法是「开头的注号即回链」（04 §4.12）。
+        # id 放在段落上而不是编号链接上：Apple Books 弹窗显示目标元素的内容，目标是 <a> 就只剩一个数字；
+        # 转 AZW3 后链接目标是位置，段首与编号链接同一位置，Kindle 不受影响
         for num, b, ref_path in self.endnotes:
             self.cur_doc = b.doc
-            p = etree.SubElement(sec, X + 'p', {'class': 'endnote'})
-            back = _el('a', {'id': f'note-{num}', 'class': 'backlink', EPUB + 'type': 'backlink',
+            p = etree.SubElement(sec, X + 'p', {'class': 'endnote', 'id': f'note-{num}'})
+            back = _el('a', {'class': 'backlink', EPUB + 'type': 'backlink',
                              'role': 'doc-backlink', 'aria-label': '返回正文',
                              'href': f'{Book.relative(self.endnotes_path, ref_path)}#noteref-{num}'})
             if self.an.vertical:                          # 竖排：编号横中横

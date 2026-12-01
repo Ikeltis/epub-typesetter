@@ -68,6 +68,14 @@ watch(() => [props.theme, props.fontScale], inject)
 
 const prev = () => { if (idx.value > 0) idx.value-- }
 const next = () => { if (idx.value < spine.value.length - 1) idx.value++ }
+
+// 章节下拉框按书的目录层级显示：下面还有章的条目（部、卷）用【】，下一级缩进一格
+const hasChildren = (i) => (spine.value[i + 1]?.depth ?? 0) > (spine.value[i]?.depth ?? 0)
+const label = (s, i) => '　'.repeat(s.depth || 0) + (hasChildren(i) ? `【${s.title}】` : s.title)
+const crumb = computed(() => {           // 阅读框上方：所在的部 › 当前章
+  const s = spine.value[idx.value]
+  return s && s.part ? `${s.part} › ${s.title}` : ''
+})
 </script>
 
 <template>
@@ -80,10 +88,11 @@ const next = () => { if (idx.value < spine.value.length - 1) idx.value++ }
     <div class="row bar">
       <button :disabled="idx === 0" @click="prev">‹</button>
       <select v-model.number="idx" class="chapter">
-        <option v-for="(s, i) in spine" :key="s.path" :value="i">{{ i + 1 }}. {{ s.title }}</option>
+        <option v-for="(s, i) in spine" :key="s.path" :value="i">{{ i + 1 }}. {{ label(s, i) }}</option>
       </select>
       <button :disabled="idx >= spine.length - 1" @click="next">›</button>
     </div>
+    <div v-if="crumb" class="small muted crumb">{{ crumb }}</div>
     <p v-if="error" class="notice error small">{{ error }}</p>
     <div class="screen" :class="theme" :style="{ width: width ? width + 'px' : '100%', height: height + 'px' }">
       <iframe ref="frame" :src="src" sandbox="allow-same-origin" title="预览" @load="inject"></iframe>
@@ -101,5 +110,5 @@ const next = () => { if (idx.value < spine.value.length - 1) idx.value++ }
 .screen.night { background: #121212; }
 .screen.sepia { background: #f4ecd8; }
 iframe { width: 100%; height: 100%; border: 0; display: block; }
-.path { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.path, .crumb { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 </style>

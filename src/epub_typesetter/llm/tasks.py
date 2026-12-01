@@ -34,6 +34,10 @@ ROLE_TEXT = '''角色（只能选一个）：
 - section：章内的节、小节标题
 - meta：版权页的「键：值」信息（书名、作者、出版社、ISBN 等）
 - junk：广告、引流、与本书内容无关的文字（「扫码关注」「更多好书」等），会被删除
+- label：「标签＋内容」里的标签——演职员表的职务或角色名、时间表的日期、名单里的人名，后面跟着一两行内容；
+  会与其后的内容组成定义列表。普通小标题不选它
+- subsection：百科、图鉴、名词解释里的词条名（后面是说明行和几段释义），排成不进目录的小标题
+- info：词条名下的说明行（「首次出现：3-10-114」「魔法部分类级别：XXX」这类键值短行）
 - other：以上都不是（如注释、图注、诗歌、表格内容），保持程序原判'''
 
 SYSTEM_CLUSTERS = f'''你是中文电子书排版编辑，帮助判断一本 EPUB 里「同一种原书样式」的一组段落在语义上是什么。
@@ -55,6 +59,9 @@ SYSTEM_STRUCT = '''你是中文电子书排版编辑。程序在一本 EPUB 里�
 - 剧本对白：「角色名：台词」的戏剧或问答体；访谈中偶尔的问答不算。
 - 术语表：「词条：释义」的词汇解释。
 - 表格合计行：最后一行是合计、总计。
+- 引文框：原书用 blockquote 标出的内容，真是引用（歌、诗、报纸文章、公告、书信摘录、广播原话等）才成立；
+  如果只是借 blockquote 做缩进、里面其实是普通叙述正文（尤其一框占了一整章），判不成立。
+- 书信框：信、字条、信封、请柬、告示、日记里写下的字等书面文字才成立；混进来的叙述、对话、引诗判不成立。
 - 广告、引流：下载站、公众号、扫码、书友群、「更多好书」之类与本书内容无关的推广；
   书本身的拓展阅读、参考链接、出处网址、小说情节里的网址都不算广告，应判不成立（删了会丢正文）。
 
@@ -63,7 +70,9 @@ SYSTEM_STRUCT = '''你是中文电子书排版编辑。程序在一本 EPUB 里�
 KIND_NAMES = {'poem': '诗歌', 'letter': '书信', 'ol': '有序列表', 'item': '中文序号项', 'article': '法规条文',
               's-poem': '诗歌（程序拿不准）', 's-script': '剧本对白', 's-glossary': '术语表（「词：释义」成行文本）',
               's-table': '表格合计行移入表尾', 'junk': '广告、引流页（整页删除）',
-              's-ad': '夹在正文里的广告行（删除）'}
+              's-ad': '夹在正文里的广告行（删除）',
+              'quotebox': '引文框（原书用 blockquote 标出的一段：引的歌、诗、报纸文章、公告等）',
+              'letterbox': '书信框（信、字条、信封、请柬、日记里的字等手写或印刷的文字，排成书信样式）'}
 
 
 SYSTEM_HEADS = '''你是中文图书的结构编辑。下面是一本 EPUB 里程序识别出的全部标题（按书中顺序），每条带编号、所在文件、程序判定的级别；
@@ -127,7 +136,8 @@ class AltDraft(BaseModel):
 
 
 class ClusterVerdict(BaseModel):
-    role: Literal['para', 'quote', 'center', 'right', 'chapter', 'section', 'meta', 'junk', 'other']
+    role: Literal['para', 'quote', 'center', 'right', 'chapter', 'section', 'meta', 'junk', 'label', 'subsection',
+                  'info', 'other']
     confidence: float = Field(ge=0, le=1)
     reason: str
 
@@ -197,9 +207,12 @@ def struct_jobs(an: Analysis) -> list[tuple[str, str]]:
             members[b.unit].append(b)
     jobs = []
     for u, info in an.units.items():
-        if info.get('level') != 'B' or info.get('rejected') or info['kind'] not in KIND_NAMES:
+        if info.get('level') != 'B' or info['kind'] not in KIND_NAMES:
             continue
-        bs = members.get(u) or []
+        # 已被否决的不再问；但引文框是程序默认否决的（占大半个文件，像排版缩进），也请大模型看一眼
+        if info.get('rejected') and info['kind'] != 'quotebox':
+            continue
+        bs = members.get(u) or [blocks[i] for i in info.get('blocks', [])]
         if not bs:
             continue
         before = blocks[bs[0].idx - 1] if bs[0].idx > 0 else None

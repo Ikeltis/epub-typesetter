@@ -443,8 +443,11 @@ def _link_only(el) -> bool:
 # ---------- 确认板：段落样式簇 ----------
 
 # 用户可以整簇改的角色（确认板的选项）；chapter / section 是标题的两档
-REASSIGNABLE = ('para', 'quote', 'center', 'right', 'heading', 'junk', 'meta')
-CLUSTER_ROLES = ('para', 'quote', 'center', 'right', 'chapter', 'section', 'meta', 'junk')
+REASSIGNABLE = ('para', 'quote', 'center', 'right', 'heading', 'junk', 'meta', 'info')
+# label：「标签＋内容」的标签（演职员表的职务、时间表的日期……），结构识别时与其后的内容组成 dl（04 4.10.3.12）
+# subsection：条目式小标题（百科词条名），章内小节、不进目录、不拆文件；info：词条下的说明行（「首次出现：…」）
+CLUSTER_ROLES = ('para', 'quote', 'center', 'right', 'chapter', 'section', 'subsection', 'meta', 'junk', 'label',
+                 'info')
 
 
 def cluster_key(b: Block) -> str:
@@ -542,13 +545,15 @@ def apply_cluster_roles(blocks: list[Block], clusters: dict[str, str]) -> None:
         role = clusters.get(cluster_key(b))
         if role is None or b.role not in REASSIGNABLE or role not in CLUSTER_ROLES:
             continue
-        if b.merged >= 0 and role not in ('chapter', 'section'):    # 合并过的标题拆回两段
+        if b.merged >= 0 and role not in ('chapter', 'section', 'subsection'):    # 合并过的标题拆回两段
             other = blocks[b.merged]
             other.role, other.reason = 'para', '用户改为非标题'
             b.merged = -1
             b.verify = squash(''.join(b.el.itertext()))
         if role in ('chapter', 'section'):
             b.role, b.level, b.attrs['force'] = 'heading', 1 if role == 'chapter' else 2, role
+        elif role == 'subsection':                    # 整簇设的是条目式小标题（04 4.3.8），不同于逐块指定的「小节」
+            b.role, b.level, b.attrs['force'] = 'heading', 3, 'entry'
         else:
             b.role = role
         b.reason = f'用户确认：整簇改为 {role}'
@@ -933,6 +938,9 @@ def analyze(book: Book, decisions: dict | None = None) -> Analysis:
             b.role, b.reason = 'keep', f'<{_local(b.el.tag)}> 原样保留'
         elif _local(b.el.tag) == 'blockquote':
             b.role, b.reason = 'quote', '原有 <blockquote>'
+        elif any(a.tag == X + 'blockquote' for a in b.el.iterancestors()):
+            # blockquote 里套着若干 <p>（引的歌、诗、报纸文章、公告）：每段都是引文，不能当正文
+            b.role, b.reason = 'quote', '原有 <blockquote> 里的段落'
     # 原书正文与章末注释之间的分隔线：注释搬到书末后，这条线就孤零零留在章末，删去
     for b in blocks:
         if _local(b.el.tag) != 'hr' or b.role not in ('keep', 'para'):

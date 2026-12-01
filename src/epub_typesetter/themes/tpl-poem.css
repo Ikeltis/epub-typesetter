@@ -1,5 +1,6 @@
 /* tpl:poem（04） */
-.poem, .poem-quote{ margin:.75em 0; }
+.poem{ margin:.75em 0; }
+.poem-quote{ margin-top:.75em; margin-bottom:.75em; }     /* 只设上下：blockquote 的引诗保留左缩 2em，与叙述分开 */
 .poem p.stanza, .poem-quote p.stanza{ margin:0 0 .9em; text-indent:0; text-align:left; line-height:1.6;
   font-family:"STFangsong","FangSong",serif; }           /* 诗用仿宋（03 §8）；行高 ≥1.4 */
 .poem.kaiti p.stanza, .poem-quote.kaiti p.stanza{ font-family:"Kaiti SC","STKaiti","KaiTi",serif; }   /* 需要楷体时在容器加 kaiti */

@@ -450,3 +450,217 @@ def test_reader_specific_stuff_removed():
     assert 'duokan' not in opf_out and 'dk.ttf' not in opf_out
     assert 'unique-identifier="pub-id"' in opf_out and 'id="pub-id"' in opf_out
     assert 'META-INF/encryption.xml' not in out.files and 'OEBPS/Fonts/dk.ttf' not in out.files
+
+
+def test_label_cluster_becomes_definition_list():
+    """确认板把一簇设为「标签」（04 4.10.3.12）：标签和其后的普通段落组成 dl；
+    引号开头的对话处结束；只有一个标签的不成列表。"""
+    from epub_typesetter import board
+    from epub_typesetter.semantic import cluster_key
+    body = XHTML11.format(title='正文', body=(
+        '<h1>第1章 考试</h1><p>她拟定的时间表写道：</p>'
+        '<p class="xchar">星期一</p><p>9点，算术占卜</p><p>9点，变形</p>'
+        '<p class="xchar">午餐</p><p>1点，魔咒</p><p>1点，古代如尼文</p>'
+        '<p>“赫敏？”罗恩小心地问道。</p><p>后来又过了很久。</p>'
+        '<h1>第2章 按语</h1><p class="xchar">编辑有话要说：</p><p>魔法世界存在既黑暗又危险的一面。</p>'))
+    epub = make_epub({'OEBPS/Text/c1.xhtml': body, 'OEBPS/Text/c2.xhtml': None})
+    an = analyze(Book.load(epub))
+    d = board.empty()
+    for b in an.blocks:
+        if b.el.get('class') == 'xchar':
+            d['clusters'][cluster_key(b)] = 'label'
+    b = Book.load(epub)
+    rep = optimize(b, decisions=d)
+    out = Book.load(b.to_bytes())
+    assert compare_blocks(rep.analysis.blocks, REMOVED_ROLES, out).ok
+    xs = ''.join(out.files[p].decode() for p in out.files if p.endswith('.xhtml'))
+    assert '<dl><dt>星期一</dt><dd>9点，算术占卜</dd><dd>9点，变形</dd><dt>午餐</dt><dd>1点，魔咒</dd>' \
+           '<dd>1点，古代如尼文</dd></dl>' in xs
+    assert '<p>“赫敏？”罗恩小心地问道。</p>' in xs                           # 对话不进列表
+    assert '<dt>编辑有话要说：</dt>' not in xs and '编辑有话要说：</p>' in xs   # 只有一个标签：不成列表
+    built = board.build(rep.analysis, rep.rebuild.head_kind, d)
+    roles = {c['role'] for c in built['clusters'] if 'xchar' in c['key']}
+    assert roles == {'label'} and any(r['value'] == 'label' for r in built['roles'])   # 确认板上仍显示「标签」
+
+
+def test_entry_title_and_info_clusters():
+    """确认板把词条名一簇设为「小标题（不进目录）」、说明行一簇设为「说明行」（04 4.3.8）：
+    词条名成 h*.entry-title，比所在小节低一级、不进 nav；说明行成 p.entry-info；模板样式按需追加。"""
+    from epub_typesetter import board
+    from epub_typesetter.semantic import cluster_key
+    entries = ''.join(f'<p class="sc2">词条{k}</p><p class="ly">首次出现：1-{k}-3</p><p>释义{k}。</p>' for k in range(3))
+    body = XHTML11.format(title='百科', body=f'<h1>第一章 巫师</h1><h2>波特家族</h2>{entries}<h2>韦斯莱家族</h2>'
+                                            '<p class="sc2">罗恩</p><p class="ly">首次出现：1-6-90</p><p>罗恩的释义。</p>')
+    epub = make_epub({'OEBPS/Text/c1.xhtml': body, 'OEBPS/Text/c2.xhtml': None})
+    an = analyze(Book.load(epub))
+    d = board.empty()
+    for b in an.blocks:
+        if b.el.get('class') == 'sc2':
+            d['clusters'][cluster_key(b)] = 'subsection'
+        elif b.el.get('class') == 'ly':
+            d['clusters'][cluster_key(b)] = 'info'
+    b = Book.load(epub)
+    rep = optimize(b, decisions=d)
+    out = Book.load(b.to_bytes())
+    assert compare_blocks(rep.analysis.blocks, REMOVED_ROLES, out).ok
+    xs = ''.join(out.files[p].decode() for p in out.files if p.endswith('.xhtml') and 'nav' not in p)
+    sec = re.search(r'<h(\d)[^>]*>波特家族', xs).group(1)
+    entry = re.search(r'<h(\d) class="entry-title"[^>]*>词条0</h\d>', xs).group(1)
+    assert int(entry) == int(sec) + 1                                         # 嵌在小节之下
+    assert '<p class="entry-info">首次出现：1-0-3</p>' in xs
+    nav = out.files[next(i.path for i in out.manifest() if 'nav' in i.properties)].decode()
+    assert '词条0' not in nav and '罗恩' not in nav and '波特家族' in nav     # 词条不进目录
+    css = out.files['OEBPS/styles/typesetter.css'].decode()
+    assert '.entry-title{' in css and 'p.entry-info{' in css
+    built = board.build(rep.analysis, rep.rebuild.head_kind, d)
+    assert {c['role'] for c in built['clusters'] if 'sc2' in c['key']} == {'subsection'}
+
+
+def test_blockquote_paragraphs_and_quoted_songs():
+    """原书 blockquote 里套着的 <p> 都是引文（不再当正文）；一句一段、字数不齐的歌排成引诗（04 4.7.4.5），
+    引出语带「唱」的标 z3998:song；报纸文章仍是引文，引号开头的广播不算诗。"""
+    song = ''.join(f'<p>{t}</p>' for t in ('你们也许觉得我不算漂亮，', '但千万不要以貌取人，',
+                                            '如果你们能找到比我更漂亮的帽子，', '我可以把自己吃掉。'))
+    riddle = ''.join(f'<p>{t}</p>' for t in ('危险在眼前，安全在后方。', '我们中间有两个可以给你帮忙。',
+                                              '把它们喝下去，一个领你向前，', '另一个把你送回原来的地方。'))
+    body = XHTML11.format(title='正文', body=(
+        f'<h1>第1章 分院帽</h1><p>帽子开始唱起来：</p><blockquote>{song}</blockquote><p>帽子唱完歌后，全场掌声雷动。</p>'
+        f'<p>赫敏读道：</p><blockquote>{riddle}</blockquote><p>赫敏长长地嘘了口气。</p>'
+        '<p>那是一段报道。</p><blockquote><p>有关七月三十一日古灵阁非法闯入事件的调查仍在继续进行。普遍认为这是'
+        '不知名的黑势力男女巫师所为。古灵阁的妖精们今日再度强调未被盗走任何东西。</p></blockquote>'
+        '<p>广播响起：</p><blockquote><p>“七层，魔法体育运动司。”</p><p>“六层，魔法交通司。”</p></blockquote>'))
+    b = Book.load(make_epub({'OEBPS/Text/c1.xhtml': body, 'OEBPS/Text/c2.xhtml': None}))
+    rep = optimize(b)
+    out = Book.load(b.to_bytes())
+    assert compare_blocks(rep.analysis.blocks, REMOVED_ROLES, out).ok
+    xs = out.files['OEBPS/Text/chapter01.xhtml'].decode()
+    assert re.search(r'<blockquote class="poem-quote[^"]*" epub:type="z3998:song">.*?你们也许觉得我不算漂亮', xs, re.S)
+    assert re.search(r'<blockquote class="poem-quote[^"]*" epub:type="z3998:poem">.*?危险在眼前', xs, re.S)
+    assert re.search(r'<blockquote><p>有关七月三十一日', xs)                  # 文章：引文，不是诗
+    assert re.search(r'<blockquote><p>“七层', xs) and 'poem-quote' not in xs.split('广播响起')[1]
+    css = out.files['OEBPS/styles/typesetter.css'].decode()
+    assert '.poem-quote{ margin-top:.75em; margin-bottom:.75em; }' in css     # 引诗保留 blockquote 左缩进
+
+
+def test_preview_spine_has_toc_levels(tmp_path):
+    """阅读器的章节列表带书目录里的层级（depth）和所属的部（part），下拉框据此缩进、标出部。"""
+    from epub_typesetter.web.preview import spine_file
+    b = Book.load(_omnibus())
+    optimize(b)
+    p = tmp_path / 'book.epub'
+    p.write_bytes(b.to_bytes())
+    sp = spine_file(str(p))
+    part = next(s for s in sp if s['title'] == 'Ⅰ 甲书')
+    ch = next(s for s in sp if s['title'].startswith('第2章') and s['part'] == 'Ⅰ 甲书')
+    assert part['depth'] == 0 and part['part'] == '' and ch['depth'] == 1
+
+
+def test_nav_label_space_after_epilogue_word():
+    """「尾声<br/>十九年后」这类起章号作用的词后换行：目录文字补全角空格。"""
+    from lxml import etree
+    from epub_typesetter.rebuild import _nav_label
+    h = etree.fromstring('<h3 xmlns="http://www.w3.org/1999/xhtml">尾声<br/>十九年后</h3>')
+    assert _nav_label(h) == '尾声　十九年后'
+
+
+def test_quote_and_letter_boxes_are_reviewable():
+    """引文框、书信框登记成确认板上可否决、大模型可复核的项目：否决引文框 → 改回正文、里面不再认诗；
+    整章套在 blockquote 里（20 段以上的文件过半）默认不成立；否决书信框 → 不排成书信框。"""
+    from epub_typesetter import board
+    from epub_typesetter.llm.tasks import ClusterVerdict, struct_jobs
+    song = ''.join(f'<p>{t}</p>' for t in ('你们也许觉得我不算漂亮，', '但千万不要以貌取人，',
+                                            '如果你们能找到比我更漂亮的帽子，', '我可以把自己吃掉。'))
+    letter = '<div class="letter"><p>亲爱的哈利：</p><p>今天下午六点来喝茶。</p></div>'
+    body1 = XHTML11.format(title='一', body=f'<h1>第1章 分院帽</h1><p>帽子开始唱起来：</p><blockquote>{song}</blockquote>'
+                                            f'<p>他读道：</p>{letter}<p>后来。</p>')
+    body2 = XHTML11.format(title='二', body='<h1>第2章 缩进</h1><blockquote>' +
+                           ''.join(f'<p>这是第{k}段普通叙述，只是被套在缩进里。</p>' for k in range(25)) + '</blockquote>')
+    epub = make_epub({'OEBPS/Text/c1.xhtml': body1, 'OEBPS/Text/c2.xhtml': body2})
+    an = analyze(Book.load(epub))
+    boxes = {u['kind']: [] for u in an.units.values()}
+    for u in an.units.values():
+        boxes[u['kind']].append(u)
+    song_box = next(u for u in boxes['quotebox'] if '不算漂亮' in u['lines'][0])
+    layout_box = next(u for u in boxes['quotebox'] if '普通叙述' in u['lines'][0])
+    assert not song_box.get('rejected') and layout_box.get('rejected')        # 整章缩进：默认不成立
+    assert any(b.role == 'para' and '第3段普通叙述' in b.text for b in an.blocks)
+    jobs = dict(struct_jobs(an))
+    assert song_box['key'] in jobs and layout_box['key'] in jobs              # 默认否决的也请大模型看
+    assert any(u['kind'] == 'letterbox' for u in an.units.values())
+    assert ClusterVerdict(role='label', confidence=.9, reason='x').role == 'label'
+    # 用户否决歌的引文框和书信框
+    d = board.empty()
+    d['items'][song_box['key']] = False
+    d['items'][next(u['key'] for u in boxes['letterbox'])] = False
+    b = Book.load(epub)
+    rep = optimize(b, decisions=d)
+    out = Book.load(b.to_bytes())
+    assert compare_blocks(rep.analysis.blocks, REMOVED_ROLES, out).ok
+    xs = ''.join(out.files[p].decode() for p in out.files if p.endswith('.xhtml'))
+    assert 'poem-quote' not in xs and '<p>你们也许觉得我不算漂亮，</p>' in xs
+    assert '<blockquote class="letter"' not in xs.split('他读道')[1].split('后来')[0] or \
+        'z3998:letter' in xs                                                   # 不再整框排成书信框（称谓仍可成信）
+    built = board.build(rep.analysis, rep.rebuild.head_kind, d)
+    kinds = {k['kind']: k for k in built['structures']}
+    assert 'quotebox' in kinds and any(not it['accepted'] for it in kinds['quotebox']['items'])
+
+
+def _drama_scene(k: int) -> str:
+    lines = [f'<p class="xj"><span class="c1">阿不思</span>　第{k}场第{j}句。</p>' for j in range(4)]
+    lines += [f'<p class="xj">哈　利　第{k}场哈利说。</p>', f'<p class="xj">詹　姆　第{k}场詹姆说。</p>',
+              f'<p class="xj">莉　莉　第{k}场莉莉说。</p>']
+    return (f'<h1>第{k}场</h1><p class="l block">〔一个繁忙的车站，第{k}场。</p>' + ''.join(lines) +
+            '<p class="l block">〔莉莉朝他们奔去。</p><p class="xi">罗恩舅舅！</p>'
+            f'<p class="xj">阿不思　（抬头看着妈妈）你们会写信吗？</p>' +
+            ('<p class="xj">波利·查普曼　阿不思·波特。</p>' if k == 1 else ''))
+
+
+def test_script_spaced_names_open_bracket_stage_and_continuation():
+    """剧本（用户确认后）：两字名字间带全角空格、只有开括号的舞台说明、只出场一次的路人、
+    被说明隔开后同一人接着说（续段）、名字套在 span 里、台词里的行内动作说明。"""
+    body = XHTML11.format(title='剧', body=''.join(_drama_scene(k) for k in range(1, 4)))
+    epub = make_epub({'OEBPS/Text/c1.xhtml': body, 'OEBPS/Text/c2.xhtml': None})
+    b = Book.load(epub)
+    rep = optimize(b, decisions={'kinds': {'s-script': True}})
+    out = Book.load(b.to_bytes())
+    bc = compare_blocks(rep.analysis.blocks, REMOVED_ROLES, out)
+    assert bc.ok, bc.summary()
+    xs = ''.join(out.files[p].decode() for p in out.files if p.endswith('.xhtml') and 'chapter' in p)
+    persona = lambda n: f'<span class="persona" epub:type="z3998:persona">{n}</span>：'
+    assert persona('阿不思') + '第1场第0句。' in xs                          # 名字在 span 里也剥掉，不重复
+    assert persona('哈利') + '第1场哈利说。' in xs and persona('詹姆') + '第1场詹姆说。' in xs   # 字间空格去掉
+    assert persona('波利·查普曼') + '阿不思·波特。' in xs                    # 只出场一次的路人
+    assert '<p class="stage" epub:type="z3998:stage-direction">〔一个繁忙的车站，第1场。</p>' in xs   # 不补闭括号
+    assert '<p class="dialogue dialogue-cont">罗恩舅舅！</p>' in xs            # 续段：不补名字
+    assert '<span class="stage" epub:type="z3998:stage-direction">（抬头看着妈妈）</span>' in xs or \
+        persona('阿不思') + '（抬头看着妈妈）' in xs
+    assert '阿不思：阿不思' not in xs.replace('</span>', '')
+
+
+def test_letter_style_runs_without_container():
+    """原书用信件类名排、但没有信纸容器的信和字条：认出这本书的信件类名后，连续一串整体排成书信框；
+    没有称谓的（信封上的地址）只借书信样式；框里「哈利——」「亲爱的哈利，」这样的称谓也认。"""
+    letter = ('<p class="srm">亲爱的哈利：</p><p class="script">信文一。</p><p class="script">信文二。</p>'
+              '<p class="script">此致</p><p class="slk" style="text-align:right">海格</p>')
+    body = XHTML11.format(title='正文', body=(
+        f'<h1>第1章 来信</h1><p>他读道：</p>{letter}<p>他又读：</p>{letter}'
+        '<p>信封上写着：</p><p class="script">萨里郡小惠金区</p><p class="script">女贞路4号</p>'
+        '<p class="script">楼梯下的储物间</p><p>信封是用羊皮纸做的。</p>'
+        '<p>纸条上写着：</p><p class="script">哈利——</p><p class="script">我马上就飞到北方来。</p>'
+        '<p class="slk" style="text-align:right">小天狼星</p><p>哈利抬头望着罗恩。</p>'))
+    b = Book.load(make_epub({'OEBPS/Text/c1.xhtml': body, 'OEBPS/Text/c2.xhtml': None}))
+    rep = optimize(b)
+    out = Book.load(b.to_bytes())
+    bc = compare_blocks(rep.analysis.blocks, REMOVED_ROLES, out)
+    assert bc.ok, bc.summary()
+    xs = out.files['OEBPS/Text/chapter01.xhtml'].decode()
+    boxes = re.findall(r'<blockquote class="letter"[^>]*>.*?</blockquote>', xs, re.S)
+    assert len(boxes) == 4
+    env = next(x for x in boxes if '女贞路4号' in x)
+    assert 'z3998:letter' not in env and '萨里郡小惠金区' in env and '楼梯下的储物间' in env
+    note = next(x for x in boxes if '我马上就飞到北方来' in x)
+    assert 'z3998:letter' in note and '<p class="salutation" epub:type="z3998:salutation">哈利——</p>' in note
+    assert '<p class="signature" epub:type="z3998:sender z3998:signature">小天狼星</p>' in note
+    assert '信封是用羊皮纸做的' not in ''.join(boxes)                       # 框外的叙述不进框
+    css = out.files['OEBPS/styles/typesetter.css'].decode()
+    assert '.letter{ margin-top:1.2em; margin-bottom:1.2em; }' in css         # 不覆盖 blockquote 的左缩进

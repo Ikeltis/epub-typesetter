@@ -9,5 +9,6 @@ p.dialogue{ margin:.1em 0 .4em; padding-left:2em; text-indent:0; }   /* 写法 A
 p.dialogue-run{ padding-left:{N+1}em; text-indent:-{N+1}em; }
 p.dialogue-run > span.persona{ display:inline-block; min-width:{N}em; text-indent:0;
   text-align:justify; text-align-last:justify; }                    /* 两字名拉开到 N 字宽，对齐【需实测】 */
+p.dialogue-cont{ padding-left:{N+1}em; text-indent:0; }              /* 同一人接着说（4.9.2.10）：齐台词正文 */
 section.cast ul{ list-style:none; margin:.5em 0; padding:0; }
 section.cast li{ margin:.3em 0; text-indent:0; text-align:left; }

@@ -64,7 +64,7 @@ MATTER_TYPES = {'preface': ('preface', 'doc-preface'), 'foreword': ('foreword', 
                 'bibliography': ('bibliography', 'doc-bibliography'), 'glossary': ('glossary', 'doc-glossary'),
                 'dedication': ('dedication', 'doc-dedication'), 'epigraph': ('epigraph', 'doc-epigraph'),
                 'copyright': ('copyright-page', None)}
-TEMPLATE_ORDER = ('no-head', 'quote', 'epigraph', 'dedication', 'poem', 'letter', 'script', 'article', 'list', 'figure', 'loi', 'table', 'glossary')
+TEMPLATE_ORDER = ('no-head', 'entry', 'quote', 'epigraph', 'dedication', 'poem', 'letter', 'script', 'article', 'list', 'figure', 'loi', 'table', 'glossary')
 WS_LEAD = ' \t\r\n\u3000\u00a0\u2002\u2003'
 PAGE_TAIL = re.compile(r'[\s.．·…⋯—_-]*\d+\s*$')
 
@@ -149,7 +149,9 @@ def _clean_ws(s: str) -> str:
 
 
 _BR = object()
-_ORDINAL_END = re.compile(r'(第[一二三四五六七八九十百千零〇两\d]+[章回节卷部篇编集幕场折]|chapter\s*[\divxlc]+)\s*$', re.I)
+# 章号（「第5章」）或起章号作用的词（「尾声」「楔子」）：后面换行接章名时补一个全角空格
+_ORDINAL_END = re.compile(r'(第[一二三四五六七八九十百千零〇两\d]+[章回节卷部篇编集幕场折]|chapter\s*[\divxlc]+|'
+                          r'^(序章|序幕|楔子|引子|尾声|终章|后记|番外))\s*$', re.I)
 _CJK = re.compile(r'[　-〿㐀-鿿＀-￯]')
 
 
@@ -208,6 +210,45 @@ def _drop_keep_tail(node: etree._Element) -> None:
         else:
             parent.text = (parent.text or '') + node.tail
     parent.remove(node)
+
+
+_PAREN = re.compile(r'^\s*[（(][^（()）]*[）)]\s*$')
+
+
+def _inline_stage(p: etree._Element) -> None:
+    """台词里整段括号的行内元素（原书给动作提示上了颜色、字体：「（避开爸爸的瞪视）」）→ span.stage
+    （04 4.9.3.1），去掉原来的强调色、字体类，由剧本模板统一成楷体。"""
+    for sp in list(p.iter(X + 'span')):
+        if sp.get('class') and 'persona' not in sp.get('class').split() and len(sp) == 0 \
+                and _PAREN.match(sp.text or ''):
+            sp.attrib.clear()
+            sp.set('class', 'stage')
+            sp.set(EPUB + 'type', 'z3998:stage-direction')
+
+
+def _drop_chars(el: etree._Element, n: int) -> None:
+    """从 el 的内容开头按文字删掉 n 个字符，跨越子元素；删空了的子元素（只剩空白）连同它一起去掉。"""
+    def eat(s: str | None) -> str | None:
+        nonlocal n
+        if not s or n <= 0:
+            return s
+        k = min(n, len(s))
+        n -= k
+        return s[k:] or None
+
+    def walk(node) -> None:
+        nonlocal n
+        node.text = eat(node.text)
+        for c in list(node):
+            if n <= 0:
+                return
+            if isinstance(c.tag, str) and c.tag != X + 'img':
+                walk(c)
+            c.tail = eat(c.tail)
+            if isinstance(c.tag, str) and c.tag != X + 'img' and not len(c) and not (c.text or '').strip() \
+                    and not c.get('id'):
+                _drop_keep_tail(c)
+    walk(el)
 
 
 def _unwrap(node: etree._Element) -> None:
@@ -423,6 +464,12 @@ class Rebuilder:
                 in_part, cur_n = True, 2
             elif force == 'subsection':
                 self.head_out[h.idx] = (min(cur_n + 2, 6), 'subsection-title', 'sub')
+            elif force == 'entry':
+                # 条目式小标题（百科词条名，04 4.3.8）：比前面最近的一个非词条标题再低一级，嵌在所在小节之下；
+                # 样式比节标题低调（entry-title），不进目录、不拆文件
+                prev = next((self.head_out[x.idx][0] for x in reversed(heads[:k])
+                             if x.idx in self.head_out and x.attrs.get('force') != 'entry'), cur_n)
+                self.head_out[h.idx] = (min(prev + 1, 6), 'entry-title', 'sub')
             elif force == 'chapter':
                 cur_n = 3 if in_part else 2
                 self.head_out[h.idx] = (cur_n, 'chapter-title', 'chapter')
@@ -1194,6 +1241,8 @@ class Rebuilder:
             if b.role == 'heading':
                 n_out, cls, _ = self.head_out.get(b.idx, (min(b.level + 1, 6), None, 'sub'))
                 e = _el(f'h{n_out}', {'class': cls})
+                if cls == 'entry-title':
+                    self.tpl_used.add('entry')
                 self.heading_no += 1
                 e.set('id', f'h{self.heading_no}')     # 稳定 id，供 nav 定位；原有锚点由 _anchors 另加
             elif b.role in ('caption',):              # 没跟在图后面的图注：居中小字
@@ -1223,8 +1272,11 @@ class Rebuilder:
                 i += 1
                 continue
             else:
-                cls = {'source': 'source', 'meta': 'meta', 'right': 'align-right', 'center': 'align-center'}
+                cls = {'source': 'source', 'meta': 'meta', 'right': 'align-right', 'center': 'align-center',
+                       'info': 'entry-info'}                   # 词条下的说明行（04 4.3.8）
                 e = _el('p', {'class': cls.get(b.role)})
+                if b.role == 'info':
+                    self.tpl_used.add('entry')
             if b.role == 'heading' and b.attrs.get('title') and b.attrs.get('src_title') \
                     and b.el.find('.//' + X + 'img') is not None:  # 改写图片标题：图保留，新文字进 alt
                 self.inline(b.el, e, plain=True)
@@ -1405,15 +1457,26 @@ class Rebuilder:
             self.inline(b.el, e)
             return e
         name = b.attrs['persona']
+        if b.attrs.get('cont'):                       # 同一人接着说、原书不重写名字：不补名字，缩进对齐台词正文
+            e = _el('p', {'class': 'dialogue dialogue-cont'})
+            self.inline(b.el, e)
+            _inline_stage(e)
+            return e
         self.persona_len = max(getattr(self, 'persona_len', 2), min(4, len(name)))
         e = _el('p', {'class': 'dialogue dialogue-run'})
         sp = _el('span', {'class': 'persona', EPUB + 'type': 'z3998:persona'}, name)
         e.append(sp)
         body = _el('p')
-        self.inline(b.el, body, re.compile('^' + re.escape(name) + '[：:　]'))
+        raw = b.attrs.get('persona_src', name)         # 原文写法（可能字间带全角空格），从台词开头剥掉
+        self.inline(b.el, body)
+        lead = ''.join(body.itertext())
+        cut = len(lead) - len(lead.lstrip())
+        if lead[cut:].startswith(raw) and lead[cut + len(raw):cut + len(raw) + 1] in ('：', ':', '　'):
+            _drop_chars(body, cut + len(raw) + 1)        # 名字可能套在 span 里（原书给角色名单独上样式）
         sp.tail = '：' + (body.text or '')
         for c in list(body):
             e.append(c)
+        _inline_stage(e)
         return e
 
     def _render_gloss(self, group: list[Block]) -> etree._Element:

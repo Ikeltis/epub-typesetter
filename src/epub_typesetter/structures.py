@@ -133,8 +133,9 @@ def _hint(el) -> bool:
 
 
 class _Ctx:
-    def __init__(self, book: Book, an):
+    def __init__(self, book: Book, an, decisions: dict | None = None):
         self.book, self.an, self.blocks = book, an, an.blocks
+        self.decisions = decisions or {}         # 确认板的决定：可复核的框（引文框、书信框）登记时当场生效
         self.next_unit = 0
         self._main: dict[str, tuple[str, float]] = {}
         self._keys: Counter = Counter()
@@ -686,6 +687,8 @@ def _free(ctx: _Ctx, idxs: list[int]) -> list:
 
 def apply_decisions(ctx: _Ctx, decisions: dict) -> None:
     for u, info in list(ctx.an.units.items()):
+        if info['kind'] in REVIEW_KINDS:              # 引文框、书信框：登记时已按决定处理
+            continue
         if not _decided(decisions, info['kind'], info['key'], True):
             _revert(ctx, u)
     for sg in ctx.an.suggestions:
@@ -901,11 +904,50 @@ def _letter_style_runs(ctx: _Ctx, next_id: int) -> None:
         i = j
 
 
+REVIEW_KINDS = ('quotebox', 'letterbox')    # 可复核的框：成员单独记清单（框里的段落还有自己的结构编号）
+
+
+def _review_box(ctx: _Ctx, kind: str, bs: list, default: bool = True) -> bool:
+    """把一个框登记成确认板上可采纳/否决、大模型可复核的项目；返回这个框成不成立。
+    框的去留要在后续识别之前定（否决的引文框里不该再认出诗），所以用户的决定在这里当场生效，
+    apply_decisions 不再处理这两类。"""
+    u = ctx.unit(kind, bs[0], level='B', blocks=[b.idx for b in bs], lines=[b.text[:60] for b in bs[:4]],
+                 count=len(bs), doc=bs[0].doc)
+    ok = _decided(ctx.decisions, kind, ctx.an.units[u]['key'], default)
+    if not ok:
+        ctx.an.units[u]['rejected'] = True
+    return ok
+
+
+def detect_quote_boxes(ctx: _Ctx) -> None:
+    """原书的每个 blockquote（semantic 已把里面的段落定为引文）登记成一项「引文框」，供用户和大模型复核。
+    一个引文框占了所在文件（20 段以上的长文件）一半以上的段落时，多半是拿 blockquote 做整章缩进的排版，默认不成立、改回正文；
+    用户或大模型可以推翻。"""
+    blocks = ctx.blocks
+    boxes: dict = {}
+    for b in blocks:
+        if b.role != 'quote' or not b.reason.startswith('原有 <blockquote>'):
+            continue
+        q = b.el if b.el.tag == X + 'blockquote' else next(
+            (a for a in b.el.iterancestors() if a.tag == X + 'blockquote'), None)
+        if q is not None:
+            boxes.setdefault((b.doc, q.getroottree().getpath(q)), []).append(b)
+    per_doc = Counter(b.doc for b in blocks if b.text and b.role not in _GONE)
+    for (doc, _), bs in boxes.items():
+        # 整章套在 blockquote 里做缩进的才算排版；一页信、一页告示本来就短，整页是引文很正常
+        layout = per_doc[doc] >= 20 and sum(1 for b in bs if b.text) >= 0.5 * per_doc[doc]
+        if not _review_box(ctx, 'quotebox', bs, default=not layout):
+            for b in bs:
+                if b.role == 'quote':
+                    b.role, b.reason = 'para', '引文框不成立（排版缩进）'
+                    ctx.orig[b.idx] = 'para'
+
+
 def detect_letter_boxes(ctx: _Ctx) -> None:
     """原书标明是信纸的容器（class 含 letter，常画成带框的信纸）：框里的块记同一个 letter_box 编号，
     重建时整框排成书信（blockquote.letter，楷体），框内的列表、小标题照常各按各的格式。
     没有称谓的（入学用品清单、魔法部令）也用书信的样式，但不标 z3998:letter（rebuild 判断）。"""
-    box_of: dict[int, int] = {}
+    box_of: dict[tuple, int] = {}
     for b in ctx.blocks:
         if b.role in _GONE:
             continue
@@ -914,9 +956,19 @@ def detect_letter_boxes(ctx: _Ctx) -> None:
                     and 'letter' in re.split(r'[\s_-]+', (e.get('class') or '').lower())), None)
         if box is None:
             continue
-        k = box_of.setdefault(id(box), len(box_of))
+        # 用「文件＋元素路径」认同一个容器：id() 会被回收重用，不同章的信纸框会被并成一个
+        k = box_of.setdefault((b.doc, box.getroottree().getpath(box)), len(box_of))
         b.attrs['letter_box'] = k
     _letter_style_runs(ctx, len(box_of))
+    # 每个书信框登记成可复核的一项；被否决的拆回原样（不排成书信框）
+    by_box: dict[int, list] = {}
+    for b in ctx.blocks:
+        if 'letter_box' in b.attrs:
+            by_box.setdefault(b.attrs['letter_box'], []).append(b)
+    for bs in by_box.values():
+        if not _review_box(ctx, 'letterbox', bs):
+            for b in bs:
+                del b.attrs['letter_box']
     # 框里图后的居中短行是框内的小标题（「制服」），不是图注
     for b in ctx.blocks:
         if b.role == 'caption' and 'letter_box' in b.attrs and b.el.tag != X + 'figcaption':
@@ -1072,7 +1124,8 @@ def detect_label_lists(ctx: _Ctx) -> None:
 
 
 def detect(book: Book, an, decisions: dict | None = None) -> None:
-    ctx = _Ctx(book, an)
+    ctx = _Ctx(book, an, decisions)
+    detect_quote_boxes(ctx)                   # 最先：引文框不成立的改回正文，后面的识别才看得到
     detect_source_lists(ctx)
     detect_dl(ctx)
     detect_lists_of(ctx)

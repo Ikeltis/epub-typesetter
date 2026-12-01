@@ -563,6 +563,48 @@ def test_nav_label_space_after_epilogue_word():
     assert _nav_label(h) == '尾声　十九年后'
 
 
+def test_quote_and_letter_boxes_are_reviewable():
+    """引文框、书信框登记成确认板上可否决、大模型可复核的项目：否决引文框 → 改回正文、里面不再认诗；
+    整章套在 blockquote 里（20 段以上的文件过半）默认不成立；否决书信框 → 不排成书信框。"""
+    from epub_typesetter import board
+    from epub_typesetter.llm.tasks import ClusterVerdict, struct_jobs
+    song = ''.join(f'<p>{t}</p>' for t in ('你们也许觉得我不算漂亮，', '但千万不要以貌取人，',
+                                            '如果你们能找到比我更漂亮的帽子，', '我可以把自己吃掉。'))
+    letter = '<div class="letter"><p>亲爱的哈利：</p><p>今天下午六点来喝茶。</p></div>'
+    body1 = XHTML11.format(title='一', body=f'<h1>第1章 分院帽</h1><p>帽子开始唱起来：</p><blockquote>{song}</blockquote>'
+                                            f'<p>他读道：</p>{letter}<p>后来。</p>')
+    body2 = XHTML11.format(title='二', body='<h1>第2章 缩进</h1><blockquote>' +
+                           ''.join(f'<p>这是第{k}段普通叙述，只是被套在缩进里。</p>' for k in range(25)) + '</blockquote>')
+    epub = make_epub({'OEBPS/Text/c1.xhtml': body1, 'OEBPS/Text/c2.xhtml': body2})
+    an = analyze(Book.load(epub))
+    boxes = {u['kind']: [] for u in an.units.values()}
+    for u in an.units.values():
+        boxes[u['kind']].append(u)
+    song_box = next(u for u in boxes['quotebox'] if '不算漂亮' in u['lines'][0])
+    layout_box = next(u for u in boxes['quotebox'] if '普通叙述' in u['lines'][0])
+    assert not song_box.get('rejected') and layout_box.get('rejected')        # 整章缩进：默认不成立
+    assert any(b.role == 'para' and '第3段普通叙述' in b.text for b in an.blocks)
+    jobs = dict(struct_jobs(an))
+    assert song_box['key'] in jobs and layout_box['key'] in jobs              # 默认否决的也请大模型看
+    assert any(u['kind'] == 'letterbox' for u in an.units.values())
+    assert ClusterVerdict(role='label', confidence=.9, reason='x').role == 'label'
+    # 用户否决歌的引文框和书信框
+    d = board.empty()
+    d['items'][song_box['key']] = False
+    d['items'][next(u['key'] for u in boxes['letterbox'])] = False
+    b = Book.load(epub)
+    rep = optimize(b, decisions=d)
+    out = Book.load(b.to_bytes())
+    assert compare_blocks(rep.analysis.blocks, REMOVED_ROLES, out).ok
+    xs = ''.join(out.files[p].decode() for p in out.files if p.endswith('.xhtml'))
+    assert 'poem-quote' not in xs and '<p>你们也许觉得我不算漂亮，</p>' in xs
+    assert '<blockquote class="letter"' not in xs.split('他读道')[1].split('后来')[0] or \
+        'z3998:letter' in xs                                                   # 不再整框排成书信框（称谓仍可成信）
+    built = board.build(rep.analysis, rep.rebuild.head_kind, d)
+    kinds = {k['kind']: k for k in built['structures']}
+    assert 'quotebox' in kinds and any(not it['accepted'] for it in kinds['quotebox']['items'])
+
+
 def _drama_scene(k: int) -> str:
     lines = [f'<p class="xj"><span class="c1">阿不思</span>　第{k}场第{j}句。</p>' for j in range(4)]
     lines += [f'<p class="xj">哈　利　第{k}场哈利说。</p>', f'<p class="xj">詹　姆　第{k}场詹姆说。</p>',

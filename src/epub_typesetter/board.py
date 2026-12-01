@@ -31,7 +31,8 @@ KIND_LABELS = {'epigraph': '题记', 'dedication': '献辞页', 'poem': '诗歌'
                'article': '条文', 'loi': '插图目录', 'lot': '表格目录',
                's-poem': '疑似诗歌', 's-script': '剧本对白', 's-glossary': '术语表成行文本', 's-table': '表格合计行',
                's-loi': '插图目录', 'gloss': '术语表条目', 'script': '剧本',
-               'junk': '广告页（删除）', 's-ad': '零散广告行'}
+               'junk': '广告页（删除）', 's-ad': '零散广告行',
+               'quotebox': '引文框（原书 blockquote）', 'letterbox': '书信框（信、字条等手写文字）'}
 MAX_SAMPLES = 3
 MAX_ITEMS = 2000
 MAX_TITLE = 200
@@ -150,7 +151,7 @@ def build(an: Analysis, head_kind: dict, decisions: dict | None = None) -> dict:
         k = kinds.setdefault(kind, {'kind': kind, 'label': KIND_LABELS.get(kind, kind), 'levels': Counter(),
                                     'decided': decisions['kinds'].get(kind), 'items': []})
         k['levels'][info.get('level', 'B')] += 1
-        bs = members.get(u) or []
+        bs = members.get(u) or [blocks[i] for i in info.get('blocks', [])]   # 引文框、书信框：成员单独记
         if len(k['items']) < MAX_ITEMS:
             k['items'].append({
                 'key': info['key'], 'level': info.get('level', 'B'), 'accepted': not info.get('rejected'),

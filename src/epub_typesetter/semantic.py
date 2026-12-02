@@ -409,8 +409,9 @@ def apply_block_roles(blocks: list[Block], heads: dict[str, str], matter: dict[s
         k = keys[b.idx]
         role = heads.get(k)
         if role in ('part', 'chapter', 'section', 'subsection') and b.role in REASSIGNABLE + ('heading',):
-            if b.role == 'heading':
-                b.attrs['level0'] = b.level          # 原层级：降级的标题带着它下面的标题一起降（rebuild）
+            # 原层级：降级的标题带着它下面的标题一起降（rebuild）；原来不是标题、由用户提升的，
+            # 算最低一级（9），不截断它所在的部、章的范围
+            b.attrs.setdefault('level0', b.level if b.role == 'heading' else 9)
             b.role, b.level, b.attrs['force'] = 'heading', {'part': 1, 'chapter': 1}.get(role, 2), role
             b.reason = f'用户确认：{role}'
         elif role == 'para' and b.role == 'heading':

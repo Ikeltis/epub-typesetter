@@ -69,9 +69,8 @@ watch(() => [props.theme, props.fontScale], inject)
 const prev = () => { if (idx.value > 0) idx.value-- }
 const next = () => { if (idx.value < spine.value.length - 1) idx.value++ }
 
-// 章节下拉框按书的目录层级显示：下面还有章的条目（部、卷）用【】，下一级缩进一格
-const hasChildren = (i) => (spine.value[i + 1]?.depth ?? 0) > (spine.value[i]?.depth ?? 0)
-const label = (s, i) => '　'.repeat(s.depth || 0) + (hasChildren(i) ? `【${s.title}】` : s.title)
+// 章节下拉框按书的目录层级显示：下一级缩进一格（部名不加括号）
+const label = (s) => '　'.repeat(s.depth || 0) + s.title
 const crumb = computed(() => {           // 阅读框上方：所在的部 › 当前章
   const s = spine.value[idx.value]
   return s && s.part ? `${s.part} › ${s.title}` : ''
@@ -88,7 +87,7 @@ const crumb = computed(() => {           // 阅读框上方：所在的部 › �
     <div class="row bar">
       <button :disabled="idx === 0" @click="prev">‹</button>
       <select v-model.number="idx" class="chapter">
-        <option v-for="(s, i) in spine" :key="s.path" :value="i">{{ i + 1 }}. {{ label(s, i) }}</option>
+        <option v-for="(s, i) in spine" :key="s.path" :value="i">{{ i + 1 }}. {{ label(s) }}</option>
       </select>
       <button :disabled="idx >= spine.length - 1" @click="next">›</button>
     </div>

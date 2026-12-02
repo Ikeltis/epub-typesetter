@@ -664,3 +664,23 @@ def test_letter_style_runs_without_container():
     assert '信封是用羊皮纸做的' not in ''.join(boxes)                       # 框外的叙述不进框
     css = out.files['OEBPS/styles/typesetter.css'].decode()
     assert '.letter{ margin-top:1.2em; margin-bottom:1.2em; }' in css         # 不覆盖 blockquote 的左缩进
+
+
+def test_appendix_items_forced_to_parts_keep_their_content():
+    """确认板：把附录里的小书指定为部 → 各自成顶层的部，书里的章节跟着它，不被下一个标题截断。"""
+    from epub_typesetter import board
+    from epub_typesetter.semantic import block_keys
+    an = analyze(Book.load(_omnibus()))
+    keys = block_keys(an.blocks)
+    key = {b.text: keys[b.idx] for b in an.blocks if b.role == 'heading'}
+    d = board.empty()
+    d['heads'][key['前传']] = 'part'
+    d['heads'][key['小书']] = 'part'
+    d['drop'][key['附录']] = True
+    b = Book.load(_omnibus())
+    rep = optimize(b, decisions=d)
+    out = Book.load(b.to_bytes())
+    assert compare_blocks(rep.analysis.blocks, REMOVED_ROLES, out).ok
+    top = _nav_top(out)
+    assert [li.find(f'{X}a').text for li in top] == ['Ⅰ 甲书', 'Ⅱ 乙书', 'Ⅲ 丙书', '前传', '小书', '制作手记']
+    assert [a.text for a in top[4].iter(X + 'a')][1:] == ['版权信息']

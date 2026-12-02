@@ -460,8 +460,9 @@ class Rebuilder:
                 self.head_out[h.idx] = (min(chap_n + depth, 6), cls, 'chapter' if depth == 1 else 'sub')
                 continue
             if force == 'part':
+                # 用户指定的部：范围到下一个原层级不低于它的标题；范围里的后记、鸣谢等仍归这一部
                 self.head_out[h.idx] = (2, 'part-title', 'part')
-                in_part, cur_n = True, 2
+                in_part, cur_n, part_end = True, 2, span_end(k, lv0)
             elif force == 'subsection':
                 self.head_out[h.idx] = (min(cur_n + 2, 6), 'subsection-title', 'sub')
             elif force == 'entry':

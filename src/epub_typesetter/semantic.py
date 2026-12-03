@@ -800,6 +800,9 @@ def analyze(book: Book, decisions: dict | None = None) -> Analysis:
             b.role, b.reason = 'right', '右对齐短行'
         elif b.align == 'center' and len(b.text) <= 40:
             b.role, b.reason = 'center', '居中短行'
+            if b.size >= 6:                        # 原书大字（≥1.6 倍）居中：书名页上重复书名的一行（04 4.3.9）
+                b.attrs['display'] = True
+                b.reason = '大字居中行'
         elif _local(b.el.tag) in ('table', 'pre', 'math', 'hr') or (_local(b.el.tag) == 'div' and b.el.find('.//' + X + 'table') is not None):
             b.role, b.reason = 'keep', f'<{_local(b.el.tag)}> 原样保留'
         elif _local(b.el.tag) == 'blockquote':

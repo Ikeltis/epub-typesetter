@@ -706,3 +706,20 @@ def test_centered_line_run_after_image_is_not_caption():
     role = {b.text: b.role for b in an.blocks}
     assert role['作者：甲'] != 'caption' and role['作者：甲'] == role['插画：乙']
     assert role['霍格沃茨'] == 'caption'
+
+
+def test_large_centered_line_becomes_display_title():
+    """原书大字居中的短行（书名页上重复书名的一行）：排成居中大字标题样式，行内小一号的副书名照留；
+    普通大小的居中短行不受影响。"""
+    body = XHTML11.format(title='书名页', body=(
+        '<h1>书名</h1><p style="text-align: center; font-size: 200%; font-weight: bold">哈利·波特<br/>'
+        '<span style="font-size: 90%">与密室</span></p><p style="text-align: center">献给</p><p>正文。</p>'))
+    b = Book.load(make_epub({'OEBPS/Text/c1.xhtml': body}))
+    rep = optimize(b)
+    out = Book.load(b.to_bytes())
+    assert compare_blocks(rep.analysis.blocks, REMOVED_ROLES, out).ok
+    xs = ''.join(out.files[p].decode() for p in out.files if p.endswith('.xhtml'))
+    assert re.search(r'<p class="align-center display-title">哈利·波特<br/><span[^>]*>与密室</span></p>', xs)
+    assert '<p class="align-center">献给</p>' in xs
+    css = ''.join(out.files[p].decode() for p in out.files if p.endswith('.css'))
+    assert 'p.display-title' in css

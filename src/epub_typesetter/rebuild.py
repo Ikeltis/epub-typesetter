@@ -64,7 +64,7 @@ MATTER_TYPES = {'preface': ('preface', 'doc-preface'), 'foreword': ('foreword', 
                 'bibliography': ('bibliography', 'doc-bibliography'), 'glossary': ('glossary', 'doc-glossary'),
                 'dedication': ('dedication', 'doc-dedication'), 'epigraph': ('epigraph', 'doc-epigraph'),
                 'copyright': ('copyright-page', None)}
-TEMPLATE_ORDER = ('no-head', 'entry', 'quote', 'epigraph', 'dedication', 'poem', 'letter', 'script', 'article', 'list', 'figure', 'loi', 'table', 'glossary')
+TEMPLATE_ORDER = ('no-head', 'entry', 'display', 'quote', 'epigraph', 'dedication', 'poem', 'letter', 'script', 'article', 'list', 'figure', 'loi', 'table', 'glossary')
 WS_LEAD = ' \t\r\n\u3000\u00a0\u2002\u2003'
 PAGE_TAIL = re.compile(r'[\s.．·…⋯—_-]*\d+\s*$')
 
@@ -1290,6 +1290,9 @@ class Rebuilder:
                 e = _el('p', {'class': cls.get(b.role)})
                 if b.role == 'info':
                     self.tpl_used.add('entry')
+                if b.role == 'center' and b.attrs.get('display'):   # 大字居中行（04 4.3.9）
+                    e.set('class', 'align-center display-title')
+                    self.tpl_used.add('display')
             if b.role == 'heading' and b.attrs.get('title') and b.attrs.get('src_title') \
                     and b.el.find('.//' + X + 'img') is not None:  # 改写图片标题：图保留，新文字进 alt
                 self.inline(b.el, e, plain=True)

@@ -230,6 +230,7 @@ OMNIBUS_T1 = XHTML11.format(title='1', body='<h1 title="Ⅰ 甲书"><img alt="t1
                             '书开头。</p><h2>第2章 远行</h2><p>乙。</p>')
 OMNIBUS_T2 = ('<?xml version="1.0" encoding="utf-8"?>\n<html xmlns="http://www.w3.org/1999/xhtml"><head><title>2</title>'
               '</head><body style="background: url(../Images/bg.jpg) no-repeat center">'
+              '<div class="c"><img alt="title" src="../Images/logo.jpg"/></div>'
               '<div class="img0"><h1 title="Ⅱ 乙书"><br/></h1></div></body></html>')
 OMNIBUS_T3 = XHTML11.format(title='3', body='<h2>第1章<br/> <span class="img0"> <img alt="alt" src="../Images/bg.jpg"'
                             ' height="100"/> </span><br/>归来</h2><p>丙。</p><h2>第2章 再会</h2><p>丁。</p>'
@@ -242,9 +243,10 @@ OMNIBUS_T4 = XHTML11.format(title='4', body='<h1>Ⅲ 丙书</h1><h2>第1章 启�
 def _omnibus() -> bytes:
     opf = OPF2.replace('<item id="cover-img"', '<item id="c3" href="Text/c3.xhtml" media-type="application/xhtml+xml"/>'
                        '<item id="c4" href="Text/c4.xhtml" media-type="application/xhtml+xml"/>'
-                       '<item id="bg" href="Images/bg.jpg" media-type="image/jpeg"/><item id="cover-img"')
+                       '<item id="bg" href="Images/bg.jpg" media-type="image/jpeg"/>'
+                       '<item id="logo" href="Images/logo.jpg" media-type="image/jpeg"/><item id="cover-img"')
     opf = opf.replace('<itemref idref="c2"/>', '<itemref idref="c2"/><itemref idref="c3"/><itemref idref="c4"/>')
-    return make_epub({'OEBPS/content.opf': opf, 'OEBPS/Images/bg.jpg': JPEG,
+    return make_epub({'OEBPS/content.opf': opf, 'OEBPS/Images/bg.jpg': JPEG, 'OEBPS/Images/logo.jpg': JPEG,
                       'OEBPS/Text/c1.xhtml': OMNIBUS_T1, 'OEBPS/Text/c2.xhtml': OMNIBUS_T2,
                       'OEBPS/Text/c3.xhtml': OMNIBUS_T3, 'OEBPS/Text/c4.xhtml': OMNIBUS_T4})
 
@@ -277,6 +279,10 @@ def test_omnibus_titles_in_title_attr_become_parts():
     assert any('alt="Ⅰ 甲书"' in s for s in xs.values())                    # 图片标题：文字进 alt，图照常显示
     assert any('>Ⅱ 乙书</h2>' in s for s in xs.values())                     # 空标题：直接输出文字
     assert any('bg.jpg' in s for s in xs.values()) and 'OEBPS/Images/bg.jpg' in out.files   # 背景整页图没丢
+    # 书名页上标题前的丛书标志图：跟本册标题同页，不挂在上一册末尾
+    vol2 = next(s for s in xs.values() if '>Ⅱ 乙书</h2>' in s)
+    assert re.search(r'<section[^>]*><figure><img alt="[^"]*" src="\.\./Images/logo\.jpg"/></figure><h2', vol2)
+    assert not any('logo.jpg"/></figure></section>' in s for s in xs.values())
     # 「第1章<br/>题图<br/>归来」→ 标题只留「第1章<br/>归来」，题图移到标题下方，单独成居中的 figure
     assert any(re.search(r'<h3 class="chapter-title" id="[^"]+">第1章<br/>归来</h3>'
                          r'<figure><img alt="" src="\.\./Images/bg\.jpg"/></figure>', s) for s in xs.values())
@@ -316,7 +322,8 @@ def test_visible_toc_with_group_rows_removed():
         '<a href="c2.xhtml">甲书</a></p><p><a href="c2.xhtml#a1">第1章 开端</a></p>'
         '<p><a href="c2.xhtml#a2">第2章 远行</a></p><div><img src="../Images/cover.jpg" alt=""/></div>'
         '<p class="c">第二部</p><p><a href="c2.xhtml#a3">第3章 归来</a></p>'))
-    body = XHTML11.format(title='正文', body='<h1 id="a1">第1章 开端</h1><p>甲。</p><h1 id="a2">第2章 远行</h1>'
+    body = XHTML11.format(title='正文', body='<div><img src="../Images/cover.jpg" alt="logo"/></div>'
+                                             '<h1 id="a1">第1章 开端</h1><p>甲。</p><h1 id="a2">第2章 远行</h1>'
                                              '<p>乙。</p><h1 id="a3">第3章 归来</h1><p>丙。</p>')
     b = Book.load(make_epub({'OEBPS/Text/c1.xhtml': toc_page, 'OEBPS/Text/c2.xhtml': body}))
     rep = optimize(b)
@@ -326,6 +333,7 @@ def test_visible_toc_with_group_rows_removed():
     assert '第一部' not in text and '第二部' not in text and '>目录<' not in text
     bodies = ''.join(re.findall(r'<body.*?</body>', text, re.S))
     assert bodies.count('第1章') == 1                  # 只剩正文里的章标题（<title> 里的不算）
+    assert 'alt="logo"' in bodies                      # 下一文件开头的图不算目录条目，跟着第1章留下
 
 
 def test_image_noteref_with_linked_note_body():

@@ -567,7 +567,19 @@ class Rebuilder:
                 chapters.append(cur)
             elif out is not None and out[2] in ('part', 'chapter') or cur is None:
                 if out is not None and out[2] in ('part', 'chapter'):
+                    # 同一原文件里、标题前只有图（书名页上的丛书标志图等）：跟标题同页，不留在上一章末尾或单成一页
+                    lead = []
+                    if cur is not None:
+                        k = len(cur.blocks)
+                        while k and cur.blocks[k - 1].doc == b.doc and cur.blocks[k - 1].role == 'figure':
+                            k -= 1
+                        if k < len(cur.blocks) and (k == 0 or cur.blocks[k - 1].doc != b.doc):
+                            lead = cur.blocks[k:]
+                            del cur.blocks[k:]
+                            if not cur.blocks:
+                                chapters.remove(cur)
                     cur = Chapter(b.attrs.get('title') or b.text, kind=out[2], level=out[0])
+                    cur.blocks.extend(lead)
                 else:
                     cur = Chapter('', kind='front')
                 chapters.append(cur)

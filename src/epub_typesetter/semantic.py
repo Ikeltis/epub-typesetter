@@ -495,7 +495,7 @@ def analyze(book: Book, decisions: dict | None = None) -> Analysis:
             b.role, b.reason = 'heading', f'目录项「{label[:20]}」指向此处'
 
     # 2) 书内目录页：标题是「目录/Contents」，其后到下一个标题前的全链接块
-    in_toc = False
+    in_toc, toc_doc = False, None
     for b in blocks:
         key = _norm(b.text).lower().replace('\u3000', '')
         if b.role == 'heading':
@@ -503,14 +503,16 @@ def analyze(book: Book, decisions: dict | None = None) -> Analysis:
                 b.role, b.reason = 'toc', '目录页条目（链接型标题）'
                 continue
             in_toc = key in TOC_TITLES or key.startswith('目录')
+            toc_doc = b.doc
             if in_toc:
                 b.role, b.reason = 'toc', '书内目录页标题'
             continue
         if key in TOC_TITLES:
-            b.role, b.reason, in_toc = 'toc', '书内目录页标题', True
+            b.role, b.reason, in_toc, toc_doc = 'toc', '书内目录页标题', True, b.doc
             continue
-        if in_toc and (_link_only(b.el) or not b.text):
-            b.role, b.reason = 'toc', '目录页条目'
+        # 目录可以跨文件接着列链接；没字的块（装饰图）只在目录所在文件里算，下一文件开头的书名页标志图不算
+        if in_toc and (_link_only(b.el) or (not b.text and b.doc == toc_doc)):
+            b.role, b.reason, toc_doc = 'toc', '目录页条目', b.doc
         elif in_toc and len(b.text) <= 20 and (nxt := next((x for x in blocks[b.idx + 1:] if x.text), None)) \
                 is not None and nxt.role != 'heading' and _link_only(nxt.el):
             b.role, b.reason = 'toc', '目录页里的分组行'     # 「第一部」+ 装饰图，后面接着还是目录条目

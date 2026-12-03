@@ -48,6 +48,7 @@ h5, h6{ margin:1em 0 .3em; font-size:1em; font-weight:bold; }
 .part-title, .chapter-title, .section-title, .subsection-title{
   font-family:"Source Han Sans SC","Noto Sans CJK SC","PingFang SC","Microsoft YaHei","SimHei",sans-serif; }
 .align-center.chapter-title, .align-center.section-title{ text-align:center; }
+figure + .part-title, figure + .chapter-title{ margin-top:0; }   /* 标题前已有图（书名页的丛书标志图）：页首已被图占住，标题紧贴图下 */
 p.subtitle{ margin:-.8em 0 1.5em; font-size:.9em; text-indent:0; text-align:left;
   font-family:"Kaiti SC","STKaiti","KaiTi",serif; }                   /* 副标题小于主标题 */
 .title-num, .title-name{ display:block; }        /* 两行显示时；两 span 之间保留全角空格 */

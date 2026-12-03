@@ -692,3 +692,17 @@ def test_appendix_items_forced_to_parts_keep_their_content():
     top = _nav_top(out)
     assert [li.find(f'{X}a').text for li in top] == ['Ⅰ 甲书', 'Ⅱ 乙书', 'Ⅲ 丙书', '前传', '小书', '制作手记']
     assert [a.text for a in top[4].iter(X + 'a')][1:] == ['版权信息']
+
+
+def test_centered_line_run_after_image_is_not_caption():
+    """图后紧跟两行同样式的居中字（书名页的「作者：…」「插画：…」）：都是正文行，不把第一行认作图注；
+    图后只有一行居中短字的，照旧是图注。"""
+    c = ' style="text-align: center"'
+    body = XHTML11.format(title='书名页', body=(
+        f'<h1>书名</h1><div class="img0"><img src="../Images/cover.jpg" height="150"/></div>'
+        f'<p class="sptxt"{c}>作者：甲</p><p class="sptxt"{c}>插画：乙</p>'
+        f'<p>正文。</p><div class="img0"><img src="../Images/cover.jpg"/></div><p{c}>霍格沃茨</p><p>又一段。</p>'))
+    an = analyze(Book.load(make_epub({'OEBPS/Text/c1.xhtml': body})))
+    role = {b.text: b.role for b in an.blocks}
+    assert role['作者：甲'] != 'caption' and role['作者：甲'] == role['插画：乙']
+    assert role['霍格沃茨'] == 'caption'

@@ -678,8 +678,11 @@ def analyze(book: Book, decisions: dict | None = None) -> Analysis:
             if j > b.idx + 1:
                 continue
         j = b.idx + 1
+        # 居中短段后面紧跟一段同样式的字（书名页上的「作者：…」「插画：…」）：是一组正文行，不是图注
+        same_run = j + 1 < len(blocks) and blocks[j + 1].doc == b.doc and blocks[j + 1].role == 'para' and \
+            blocks[j + 1].text and cluster_key(blocks[j + 1]) == cluster_key(blocks[j])
         if j < len(blocks) and blocks[j].role == 'para' and len(blocks[j].text) <= 80 and blocks[j].doc == b.doc and \
-                (CAPTION_RE.match(blocks[j].text) or blocks[j].align == 'center' and blocks[j].size <= 3):
+                (CAPTION_RE.match(blocks[j].text) or blocks[j].align == 'center' and blocks[j].size <= 3 and not same_run):
             blocks[j].role, blocks[j].group, blocks[j].reason = 'caption', b.idx, '紧跟图片的图注'
             j += 1
         if j < len(blocks) and blocks[j].role in ('para', 'quote') and SOURCE_RE.match(blocks[j].text) and \

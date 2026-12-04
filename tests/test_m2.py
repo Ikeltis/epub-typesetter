@@ -723,3 +723,27 @@ def test_large_centered_line_becomes_display_title():
     assert '<p class="align-center">献给</p>' in xs
     css = ''.join(out.files[p].decode() for p in out.files if p.endswith('.css'))
     assert 'p.display-title' in css
+
+
+def test_multiline_dedication_with_ornament_gets_own_page():
+    """书名页之后、断成几行的短献辞（「献给」＋几行居中短字＋一张装饰小图）：单独成献辞页，居中，图随献辞留下；
+    第一行不是「献给」、第二行是的也算（04 4.6.5.6）。"""
+    c = ' style="text-align: center"'
+    title = XHTML11.format(title='书名页', body='<h1>甲书</h1><p>书名页上的字。</p>')
+    ded = XHTML11.format(title='献辞', body=(
+        f'<div><p{c}>本书作为献礼分成两份</p><p{c}>献给：</p><p{c}>开车陪我兜风</p><p{c}>在坏天气跟我做伴的人</p>'
+        '<div class="img0"><img alt="alt" src="../Images/cover.jpg" width="200px"/></div></div>'))
+    ch = XHTML11.format(title='一', body='<h2>第1章 开端</h2><p>正文。</p>')
+    opf = OPF2.replace('<item id="cover-img"', '<item id="c3" href="Text/c3.xhtml" media-type="application/xhtml+xml"/>'
+                       '<item id="cover-img"')
+    opf = opf.replace('<itemref idref="c2"/>', '<itemref idref="c2"/><itemref idref="c3"/>')
+    b = Book.load(make_epub({'OEBPS/content.opf': opf, 'OEBPS/Text/c1.xhtml': title,
+                             'OEBPS/Text/c2.xhtml': ded, 'OEBPS/Text/c3.xhtml': ch}))
+    rep = optimize(b)
+    out = Book.load(b.to_bytes())
+    assert compare_blocks(rep.analysis.blocks, REMOVED_ROLES, out).ok
+    pages = [out.files[p].decode() for p in out.files if p.endswith('.xhtml')]
+    ded_page = next(s for s in pages if 'epub:type="dedication"' in s)
+    assert 'class="no-head dedication"' in ded_page                      # 短献辞：居中的版式
+    assert '献给：' in ded_page and '在坏天气跟我做伴的人' in ded_page and 'cover.jpg' in ded_page
+    assert '甲书' not in ded_page and '正文。' not in ded_page            # 独占一页

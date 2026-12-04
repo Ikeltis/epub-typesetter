@@ -1046,18 +1046,26 @@ def detect_epigraphs(ctx: _Ctx) -> None:
         body = [b for b in bs if b.role not in _GONE and b.text]
         if not body or any(b.unit >= 0 or b.role not in PLAIN for b in body):
             continue
-        if any(b.role == 'figure' for b in bs):
+        figs = [b for b in bs if b.role == 'figure']
+        total = sum(len(b.text) for b in body)
+        # 献辞页：「献给……」一两段；或断成几行的短献辞（04 4.6.5.6），可带一张装饰小图
+        short_lines = len(body) <= 6 and total <= 100 and all(len(b.text) <= 40 for b in body) and \
+            any(DEDICATION.match(b.text) for b in body[:2])
+        if figs and not (short_lines and len(figs) == 1):
             continue
-        groups = _epigraph_groups(body) if len(body) <= 12 else None
+        groups = _epigraph_groups(body) if len(body) <= 12 and not figs else None
         if groups:
             _mark_epigraph(ctx, groups, True, 'B')
             continue
-        total = sum(len(b.text) for b in body)
-        if len(body) <= 3 and DEDICATION.match(body[0].text) and total <= 300:
-            u = ctx.unit('dedication', body[0], level='B', long=len(body) >= 2 or total > 100,
+        if short_lines or len(body) <= 3 and DEDICATION.match(body[0].text) and total <= 300:
+            centered = all(b.role == 'center' or b.align == 'center' for b in body)
+            u = ctx.unit('dedication', body[0], level='B',
+                         long=total > 100 or len(body) >= 2 and not centered,
                          right=all(b.role == 'right' or b.align == 'right' for b in body))
             for b in body:
                 b.role, b.unit, b.part, b.reason = 'dedication', u, 'line', '献辞页'
+            for f in figs:                                     # 装饰小图跟献辞同页
+                f.unit = u
     # 章首题记
     blocks = ctx.blocks
     for h in blocks:

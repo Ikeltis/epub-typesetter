@@ -747,3 +747,48 @@ def test_multiline_dedication_with_ornament_gets_own_page():
     assert 'class="no-head dedication"' in ded_page                      # 短献辞：居中的版式
     assert '献给：' in ded_page and '在坏天气跟我做伴的人' in ded_page and 'cover.jpg' in ded_page
     assert '甲书' not in ded_page and '正文。' not in ded_page            # 独占一页
+
+
+def test_chapters_listed_only_on_toc_page_get_headings():
+    """导航目录只到书名、各章只列在书内目录页上（合集里附带的小书）：链到的文件补出章标题；
+    章名画在整页底图上的，图就是标题（文字进 alt 和目录），有正文的补文字标题；级别同目录页标题。"""
+    title = XHTML11.format(title='书名', body='<h2>小书</h2>')
+    toc = XHTML11.format(title='目录', body=(
+        '<h3>目录</h3><ol><li><a href="c3.xhtml">引言</a></li><li><a href="c4.xhtml">第1章 开端</a></li>'
+        '<li><a href="c6.xhtml">第2章 远行</a></li></ol>'))
+    intro = XHTML11.format(title='引言', body='<p>编者的话。</p>')
+    bg = lambda: ('<?xml version="1.0" encoding="utf-8"?>\n<html xmlns="http://www.w3.org/1999/xhtml"><head><title>章</title>'
+                  '</head><body style="background: url(../Images/bg.jpg) no-repeat center"><div><br/></div></body></html>')
+    body1 = XHTML11.format(title='一', body='<p>甲。</p><p class="sec">J.K.罗琳笔下的甲</p><p>乙。</p>')
+    body2 = XHTML11.format(title='二', body='<p>丙。</p>')
+    items = ''.join(f'<item id="c{k}" href="Text/c{k}.xhtml" media-type="application/xhtml+xml"/>' for k in (3, 4, 5, 6, 7))
+    opf = OPF2.replace('<item id="cover-img"', items + '<item id="bg" href="Images/bg.jpg" media-type="image/jpeg"/>'
+                       '<item id="cover-img"')
+    opf = opf.replace('<itemref idref="c2"/>', '<itemref idref="c2"/>' +
+                      ''.join(f'<itemref idref="c{k}"/>' for k in (3, 4, 5, 6, 7)))
+    files = {'OEBPS/content.opf': opf, 'OEBPS/Images/bg.jpg': JPEG, 'OEBPS/Text/c1.xhtml': title,
+             'OEBPS/Text/c2.xhtml': toc, 'OEBPS/Text/c3.xhtml': intro, 'OEBPS/Text/c4.xhtml': bg(),
+             'OEBPS/Text/c5.xhtml': body1, 'OEBPS/Text/c6.xhtml': bg(), 'OEBPS/Text/c7.xhtml': body2}
+    b = Book.load(make_epub(files))
+    rep = optimize(b)
+    out = Book.load(b.to_bytes())
+    assert compare_blocks(rep.analysis.blocks, REMOVED_ROLES, out).ok
+    labels = [a.text for li in _nav_top(out) for a in li.iter(X + 'a')]
+    assert '引言' in labels and '第1章 开端' in labels and '第2章 远行' in labels     # 文字取自图片 alt，原样
+    xs = {p: out.files[p].decode() for p in out.files if p.endswith('.xhtml')}
+    ch1 = next(s for s in xs.values() if 'alt="第1章 开端"' in s)
+    assert re.search(r'<h\d class="chapter-title"[^>]*><img [^>]*bg\.jpg[^>]*/></h\d>', ch1)
+    assert '甲。' in ch1 and '丙。' not in ch1                                # 章名图和它后面的正文同一章
+    assert any('>引言</h' in s and '编者的话。' in s for s in xs.values())
+
+
+def test_spaced_single_characters_in_title_joined():
+    """标题里撑字距的空格（「巫 师」「魔 法 部」）去掉；章号与章名之间的全角空格不动（04 4.3.2.9）。"""
+    body = XHTML11.format(title='正文', body='<h2>第一章　巫 师</h2><p>甲。</p><h2>第二章 魔 法 部</h2><p>乙。</p>'
+                                             '<h2>第三章 魔法 世界</h2><p>丙。</p>')
+    b = Book.load(make_epub({'OEBPS/Text/c1.xhtml': body}))
+    rep = optimize(b)
+    out = Book.load(b.to_bytes())
+    assert compare_blocks(rep.analysis.blocks, REMOVED_ROLES, out).ok
+    labels = [li.find(f'{X}a').text for li in _nav_top(out)]
+    assert labels[:3] == ['第一章　巫师', '第二章　魔法部', '第三章　魔法 世界']    # 两字一段的不并

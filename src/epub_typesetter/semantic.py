@@ -241,9 +241,57 @@ def _background_as_img(book: Book, doc: str, body) -> None:
         etree.SubElement(body, X + 'img', {'src': href, 'alt': ''})
 
 
+def _toc_page_labels(book: Book) -> dict[str, tuple[str, str]]:
+    """书内目录页（有「目录」字样、链到 3 个以上别的文件）列出、但导航目录（NCX、nav）里没有的文件 → 目录文字。
+    合集里附带的小书常这样：导航目录只到书名，各章只列在书内目录页上。
+    值为（目录文字, 标题标签）：标签取目录页上「目录」二字所用的标题级别（与它所列的章同级），不是标题时用 h2。"""
+    in_nav = {path for path, _ in _toc_targets(book)}
+    out: dict[str, tuple[str, str]] = {}
+    for it in book.spine_items():
+        if it.path not in book.files or 'nav' in it.properties or it.media_type != 'application/xhtml+xml':
+            continue
+        body = book.tree(it.path).getroot().find(X + 'body')
+        head = None if body is None else next(
+            (e for e in body.iter() if isinstance(e.tag, str) and _local(e.tag) in ('h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'p')
+             and squash(''.join(e.itertext())).lower().replace(' ', '') in TOC_TITLES), None)
+        if head is None:
+            continue
+        tag = _local(head.tag) if _local(head.tag) != 'p' else 'h2'
+        links = {}
+        for a in body.iter(X + 'a'):
+            href = a.get('href', '')
+            if not href or is_external(href):
+                continue
+            path = Book.resolve(it.path, href.partition('#')[0]) if href.partition('#')[0] else it.path
+            label = squash(''.join(a.itertext()))
+            if path != it.path and label:
+                links.setdefault(path, label)
+        if len(links) >= 3:
+            for path, label in links.items():
+                if path not in in_nav:
+                    out.setdefault(path, (label, tag))
+    return out
+
+
+def _heading_from_toc_page(body, label: str, tag: str = 'h2') -> None:
+    """文件里没有标题、只在书内目录页上列着：补一个 <h? title="目录文字">（级别同目录页标题）。
+    整页只有一张图（章名画在图上，04 4.3.10）：图放进标题里，文字进 alt 和目录；有正文的：空标题放在最前，直接输出文字。"""
+    if any(isinstance(e.tag, str) and e.tag in HEADINGS for e in body.iter()):
+        return
+    h = etree.Element(X + tag, {'title': label})
+    imgs = [i for i in body.iter(X + 'img')]
+    if len(squash(''.join(body.itertext()))) <= _BG_MAX_TEXT and len(imgs) == 1:
+        img = imgs[0]
+        img.addprevious(h)
+        h.append(img)
+    else:
+        body.insert(0, h)
+
+
 def extract_blocks(book: Book) -> list[Block]:
     classes = class_styles(book)
     blocks: list[Block] = []
+    toc_page = _toc_page_labels(book)
     for it in book.spine_items():
         if it.media_type != 'application/xhtml+xml' or it.path not in book.files or 'nav' in it.properties:
             continue
@@ -252,6 +300,8 @@ def extract_blocks(book: Book) -> list[Block]:
         if body is None:
             continue
         _background_as_img(book, it.path, body)
+        if it.path in toc_page:
+            _heading_from_toc_page(body, *toc_page[it.path])
         # 链接可能指向文件本身（body/html 上的 id），它们归属文件的第一块
         pending: list[str] = [x for x in (root.get('id'), body.get('id')) if x]
         gap = [False]

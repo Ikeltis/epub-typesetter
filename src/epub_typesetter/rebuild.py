@@ -155,6 +155,22 @@ _ORDINAL_END = re.compile(r'(第[一二三四五六七八九十百千零〇两\d
 _CJK = re.compile(r'[　-〿㐀-鿿＀-￯]')
 
 
+_SPACED_RUN = re.compile(r'(?<![\u3400-\u9fff])[\u3400-\u9fff](?:[ \u3000]+[\u3400-\u9fff](?![\u3400-\u9fff]))+')
+
+
+def _unspace_title(e: etree._Element) -> None:
+    """标题里用空格撑开字距的单字（「巫 师」「魔 法 部」「附 录」）：去掉空格并起来（04 4.3.2.9）。
+    只并「每段都是一个汉字」的连续几段；章号与章名之间的分隔（「第一章　巫师」）不动。"""
+    join = lambda m: re.sub(r'[ \u3000]+', '', m.group(0))
+    for d in e.iter():
+        if not isinstance(d.tag, str):
+            continue
+        if d.text:
+            d.text = _SPACED_RUN.sub(join, d.text)
+        if d is not e and d.tail:
+            d.tail = _SPACED_RUN.sub(join, d.tail)
+
+
 def _nav_label(h: etree._Element) -> str:
     """目录条目文字。标题里的 <br/>：章号之后换行（「第一章<br/>飞天扫帚的演变」）补一个全角空格，
     中文长标题的折行（「阿不思·邓布利多<br/>的序言」）直接接上，西文之间补空格。
@@ -1136,7 +1152,8 @@ class Rebuilder:
                 i = j
                 continue
             if b.role == 'dedication':                # 献辞：普通段落，版式由 section 的类决定；原书右对齐照留
-                p = _el('p', {'class': 'align-right' if self.an.units.get(b.unit, {}).get('right') else None})
+                p = _el('p', {'class': 'align-right' if self.an.units.get(b.unit, {}).get('right') else
+                              'dedication-signer' if b.part == 'signer' else None})   # 多人献辞的署名（04 4.6.5.7）
                 self.cur_doc = b.doc
                 self.inline(b.el, p)
                 self._anchors(b, p)
@@ -1312,6 +1329,8 @@ class Rebuilder:
                 self.inline(second.el, e, plain=True)
             else:
                 self.inline(b.el, e, plain=b.role == 'heading', sized=b.role in ('caption', 'source'))
+                if b.role == 'heading':
+                    _unspace_title(e)                         # 撑字距的空格去掉（04 4.3.2.9）
                 if b.role == 'heading' and e.text:            # 章号与章名之间统一为一个全角空格（04 §4.3）
                     e.text = ORDINAL_SEP_RE.sub('\\1\u3000', e.text, count=1)
             if b.role == 'heading' and b.attrs.get('src_title') and not ''.join(e.itertext()).strip():

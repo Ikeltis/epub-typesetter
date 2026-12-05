@@ -835,3 +835,29 @@ def test_dedication_page_in_nav():
     assert labels == ['Ⅰ 甲书', '献词', '第1章　开端', '第2章　远行']    # 书名页之后、各章之前，同级
     xs = ''.join(out.files[p].decode() for p in out.files if p.endswith('.xhtml'))
     assert '献给母亲' in xs and '>献词</h' not in xs                    # 页上不因此加标题
+
+
+def test_letter_cluster_role_marks_handwriting_class():
+    """确认板把某个样式簇设为「书信／手写体」（04 4.8.1.8）：这一簇连续的几段排成信纸框，
+    即使本册里一封完整的信也没认出来；别的簇不受影响。"""
+    from epub_typesetter import board
+    from epub_typesetter.semantic import cluster_key
+    hand = ''.join(f'<p class="script">{t}</p>' for t in ('萨里郡小惠金区', '女贞路4号', '哈利·波特先生收'))
+    body = XHTML11.format(title='正文', body=(
+        f'<h2>第3章 猫头鹰传书</h2><p>地址清清楚楚：</p>{hand}<p>信封是羊皮纸做的。</p>'
+        '<p class="script">不要打开桌上的包裹。</p><p>他把信收了起来。</p>'))
+    src = make_epub({'OEBPS/Text/c1.xhtml': body})
+    an = analyze(Book.load(src))
+    key = next(cluster_key(b) for b in an.blocks if b.text == '女贞路4号')
+    assert not any('letter' in (b.el.get('class') or '') for b in an.blocks)
+    b = Book.load(src)
+    d = board.empty()
+    d['clusters'][key] = 'letter'
+    rep = optimize(b, decisions=d)
+    out = Book.load(b.to_bytes())
+    assert compare_blocks(rep.analysis.blocks, REMOVED_ROLES, out).ok
+    xs = ''.join(out.files[p].decode() for p in out.files if p.endswith('.xhtml'))
+    assert re.search(r'<blockquote class="letter"><p>萨里郡小惠金区</p><p>女贞路4号</p>'
+                     r'<p>哈利·波特先生收</p></blockquote>', xs)
+    assert '<blockquote class="letter"><p>不要打开桌上的包裹。</p></blockquote>' in xs
+    assert '<p>信封是羊皮纸做的。</p>' in xs and '<p>他把信收了起来。</p>' in xs   # 叙述不进框

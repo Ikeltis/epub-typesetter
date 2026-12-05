@@ -36,6 +36,7 @@ ROLE_TEXT = '''角色（只能选一个）：
   会与其后的内容组成定义列表。普通小标题不选它
 - subsection：百科、图鉴、名词解释里的词条名（后面是说明行和几段释义），排成不进目录的小标题
 - info：词条名下的说明行（「首次出现：3-10-114」「魔法部分类级别：XXX」这类键值短行）
+- letter：原书用手写字体排的一簇——信、字条、便条、信封地址、招贴、刻在物件上的字；同一簇里不全是完整书信也选它，排成书信的字体与版式。只在原书给这一簇指定了与正文不同的手写字体时选
 - other：以上都不是（如注释、图注、诗歌、表格内容），保持程序原判'''
 
 SYSTEM_CLUSTERS = f'''你是中文电子书排版编辑，帮助判断一本 EPUB 里「同一种原书样式」的一组段落在语义上是什么。
@@ -128,7 +129,7 @@ class AltDraft(BaseModel):
 
 class ClusterVerdict(BaseModel):
     role: Literal['para', 'quote', 'center', 'right', 'chapter', 'section', 'meta', 'junk', 'label', 'subsection',
-                  'info', 'other']
+                  'info', 'letter', 'other']
     confidence: float = Field(ge=0, le=1)
     reason: str
 

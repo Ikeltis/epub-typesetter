@@ -870,6 +870,8 @@ def _letter_style_runs(ctx: _Ctx, next_id: int) -> None:
             total[k] += 1
             as_letter[k] += b.role == 'letter'
     letter_cls = {k for k, n in total.items() if n >= 5 and as_letter[k] >= 0.3 * n}
+    # 确认板上标为「书信／手写体」的簇：不论本册里认出几封信都算（拆分后各册的比例不同，04 4.8.1.8）
+    letter_cls |= {k for b in blocks if b.attrs.get('letter_cluster') and (k := cls(b)) is not None}
     if not letter_cls:
         return
     ok = lambda b: 'letter_box' not in b.attrs and b.unit < 0 or b.role == 'letter'

@@ -407,8 +407,9 @@ def _link_only(el) -> bool:
 REASSIGNABLE = ('para', 'quote', 'center', 'right', 'heading', 'junk', 'meta', 'info')
 # label：「标签＋内容」的标签（演职员表的职务、时间表的日期……），结构识别时与其后的内容组成 dl（04 4.10.3.12）
 # subsection：条目式小标题（百科词条名），章内小节、不进目录、不拆文件；info：词条下的说明行（「首次出现：…」）
+# letter：原书用手写字体排的一簇（信、字条、信封、招贴），不改块角色，交给结构识别按信纸框排（04 4.8.1.8）
 CLUSTER_ROLES = ('para', 'quote', 'center', 'right', 'chapter', 'section', 'subsection', 'meta', 'junk', 'label',
-                 'info')
+                 'info', 'letter')
 
 
 def cluster_key(b: Block) -> str:
@@ -512,6 +513,10 @@ def apply_cluster_roles(blocks: list[Block], clusters: dict[str, str]) -> None:
             other.role, other.reason = 'para', '用户改为非标题'
             b.merged = -1
             b.verify = squash(''.join(b.el.itertext()))
+        if role == 'letter':                          # 手写体簇：角色不变，标记交给 structures（04 4.8.1.8）
+            b.attrs['letter_cluster'] = True
+            b.reason = '用户确认：整簇是原书的手写字体'
+            continue
         if role in ('chapter', 'section'):
             b.role, b.level, b.attrs['force'] = 'heading', 1 if role == 'chapter' else 2, role
         elif role == 'subsection':                    # 整簇设的是条目式小标题（04 4.3.8），不同于逐块指定的「小节」

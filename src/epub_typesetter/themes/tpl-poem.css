@@ -15,15 +15,15 @@
 
 /* 居中型 */
 .poem-center p.stanza, .poem-center p.poem-title, .poem-center p.poem-author{ text-align:center; }
-/* 居左型：首行 2em，回行 3em */
-.poem-left span.line{ padding-left:3em; text-indent:-1em; }
+/* 居左型：首行 2em，回行顶格（2026-12-06 用户定，不悬挂） */
+.poem-left span.line{ padding-left:0; text-indent:2em; }
 .poem-left p.poem-title, .poem-left p.poem-author, .poem-left p.poem-preface{ padding-left:2em; }
 .poem-quote.poem-left span.line{ padding-left:0; text-indent:0; }             /* 引诗已整体左缩 2em，块内回行顶格（2026-12-06 用户定） */
 .poem-quote.poem-left p.poem-title, .poem-quote.poem-left p.poem-author{ padding-left:0; }
-/* 词曲型：整句缩进，不悬挂 */
-.poem-ci span.line{ padding-left:2em; text-indent:0; }
+/* 词曲型：首行 2em，回行顶格 */
+.poem-ci span.line{ padding-left:0; text-indent:2em; }
 .poem-ci p.poem-title, .poem-ci p.poem-author, .poem-ci p.poem-preface{ padding-left:2em; }
-.poem-quote.poem-ci span.line{ padding-left:0; }
+.poem-quote.poem-ci span.line{ padding-left:0; text-indent:0; }            /* 引用的词：块内首行与回行都顶格 */
 .poem-quote.poem-ci p.poem-title, .poem-quote.poem-ci p.poem-author, .poem-quote.poem-ci p.poem-preface{ padding-left:0; }
 span.ci-gap{ display:inline-block; width:2em; }                              /* 同行两阕的间隔 */
 /* 自适应换行：分句作为整体，窄屏在分句间换行 */

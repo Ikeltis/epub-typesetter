@@ -1228,9 +1228,12 @@ class Rebuilder:
                 continue
             if b.role in ('bullet', 'quote'):
                 wrap = _el('ul', {'class': 'bullets'}) if b.role == 'bullet' else _el('blockquote')
+                if b.role == 'quote':
+                    self.tpl_used.add('quote')        # 引文的出处、标题样式（04 4.6）
                 while i < len(blocks) and blocks[i].role == b.role and blocks[i].attrs.get('letter_box') == box_id:
                     self.cur_doc = blocks[i].doc
-                    item = _el('li' if b.role == 'bullet' else 'p')
+                    item = _el('li' if b.role == 'bullet' else 'p',
+                               {'class': 'quote-title' if blocks[i].attrs.get('quote_title') else None})
                     self.inline(blocks[i].el, item, BULLET_RE if b.role == 'bullet' else None)
                     self._anchors(blocks[i], item)
                     wrap.append(item)
@@ -1306,7 +1309,7 @@ class Rebuilder:
             else:
                 cls = {'source': 'source', 'meta': 'meta', 'right': 'align-right', 'center': 'align-center',
                        'info': 'entry-info'}                   # 词条下的说明行（04 4.3.8）
-                e = _el('p', {'class': cls.get(b.role)})
+                e = _el('p', {'class': 'quote-title' if b.attrs.get('quote_title') else cls.get(b.role)})
                 if b.role == 'info':
                     self.tpl_used.add('entry')
                 if b.role == 'center' and b.attrs.get('display'):   # 大字居中行（04 4.3.9）

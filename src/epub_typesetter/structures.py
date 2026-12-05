@@ -1109,6 +1109,58 @@ def detect_epigraphs(ctx: _Ctx) -> None:
         _mark_epigraph(ctx, [run], False, 'B')
 
 
+def detect_quote_titles(ctx: _Ctx) -> None:
+    """引文的标题（04 4.6.1.9）：原书给引文起的标题，排成加粗居左的一行，放在引文块里。
+    两种写法都认：① 标题在引文块外面、紧挨其前的一行居中短行，并进引文；
+    ② 标题在引文块里面、开头连续的居中短行（最多两行；三行以上多是招贴的招徕语，不当标题）。
+    有称谓的真书信不改：信头照原书居中。"""
+    blocks = ctx.blocks
+    inbox = lambda b: b.attrs.get('letter_box')
+    is_quote = lambda b: b.role == 'quote' or inbox(b) is not None
+    # ① 引文块外面、紧挨其前的居中短行
+    for b in blocks:
+        if b.role != 'center' or b.unit >= 0 or inbox(b) is not None:
+            continue
+        nxt = ctx.nxt(b)
+        if nxt is None or nxt.doc != b.doc or nxt.role != 'quote' or inbox(nxt) is not None:
+            continue
+        b.role, b.reason = 'quote', '引文的标题（原在引文块之前）'
+        b.attrs['quote_title'] = True
+    # ② 引文块（含手写框）开头的居中短行
+    runs: dict = {}
+    for b in blocks:
+        if not is_quote(b):
+            continue
+        key = inbox(b) if inbox(b) is not None else ('q', b.doc, b.unit)
+        runs.setdefault(key, []).append(b)
+    for key, bs in runs.items():
+        if isinstance(key, tuple):                        # 普通引文：按相邻的一串切
+            groups, cur = [], [bs[0]]
+            for x in bs[1:]:
+                if x.idx == cur[-1].idx + 1:
+                    cur.append(x)
+                else:
+                    groups.append(cur)
+                    cur = [x]
+            groups.append(cur)
+        else:
+            groups = [bs]
+        for g in groups:
+            if any(x.part == 'salutation' for x in g):    # 有称谓的真信：信头不动
+                continue
+            lead = []
+            for x in g:
+                if x.role == 'center' or x.align == 'center' and x.role in PLAIN:
+                    lead.append(x)
+                else:
+                    break
+            if not lead or len(lead) > 2 or len(lead) == len(g):
+                continue
+            for x in lead:
+                x.attrs['quote_title'] = True
+                x.reason = '引文的标题'
+
+
 def detect_label_lists(ctx: _Ctx) -> None:
     """用户在确认板上把某簇设为「标签」（04 4.10.3.12）：每个标签和其后的普通段落组成 dl——
     标签为 dt，内容各为 dd。遇到标题、居中行、插图、引号开头的对话、版权信息行就结束；
@@ -1154,6 +1206,7 @@ def detect(book: Book, an, decisions: dict | None = None) -> None:
     detect_letters(ctx)
     detect_letter_boxes(ctx)                  # 在书信识别之后：框里没认成信的，才按称谓补
     detect_epigraphs(ctx)
+    detect_quote_titles(ctx)                  # 在信纸框之后：框里有没有称谓已定
     detect_label_lists(ctx)
     detect_quoted_verse(ctx)                  # 在标签列表、信纸框之后：不抢它们的行
     detect_lists(ctx)

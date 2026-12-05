@@ -861,3 +861,33 @@ def test_letter_cluster_role_marks_handwriting_class():
                      r'<p>哈利·波特先生收</p></blockquote>', xs)
     assert '<blockquote class="letter"><p>不要打开桌上的包裹。</p></blockquote>' in xs
     assert '<p>信封是羊皮纸做的。</p>' in xs and '<p>他把信收了起来。</p>' in xs   # 叙述不进框
+
+
+def test_quote_title_bold_left_and_no_block_indent():
+    """引文的标题（04 4.6.1.9）：块前紧挨的居中短行并进引文、加粗居左；
+    块内开头的居中短行同样（最多两行，三行以上不当标题）；引文块本身不再整体左缩。"""
+    body = XHTML11.format(title='正文', body=(
+        '<h2>第一章</h2><p>那是剪下来的一段报道。</p>'
+        '<p style="text-align: center">古灵阁非法闯入事件最新报道</p>'
+        '<blockquote><p>调查仍在继续进行，普遍认为这是不知名的黑势力男女巫师所为，未被盗走任何东西。</p></blockquote>'
+        '<p>哈利想起罗恩说过的话。</p>'
+        '<blockquote><p style="text-align: center">幻影显形课</p>'
+        '<p>如果你已年满十七岁，便可参加为期十二周的幻影显形课程，愿意参加者请在下面签名。</p></blockquote>'
+        '<p>公告栏上还贴着一张。</p>'
+        '<blockquote><p style="text-align: center">大把大把的加隆！</p>'
+        '<p style="text-align: center">零花钱不够应付你的开销吗？</p>'
+        '<p style="text-align: center">想多挣一点儿金子吗？</p>'
+        '<p>请与格兰芬多公共休息室的弗雷德和乔治联系，找一份简单的课外临时工。</p></blockquote>'))
+    b = Book.load(make_epub({'OEBPS/Text/c1.xhtml': body}))
+    rep = optimize(b)
+    out = Book.load(b.to_bytes())
+    assert compare_blocks(rep.analysis.blocks, REMOVED_ROLES, out).ok
+    xs = ''.join(out.files[p].decode() for p in out.files if p.endswith('.xhtml'))
+    # 块前的标题并进引文块，成为第一个子元素
+    assert '<blockquote><p class="quote-title">古灵阁非法闯入事件最新报道</p><p>调查仍在继续' in xs
+    assert '<blockquote><p class="quote-title">幻影显形课</p>' in xs
+    # 三行招徕语不当标题，仍是居中短行
+    assert '<p class="align-center">大把大把的加隆！</p>' in xs and 'quote-title">大把大把' not in xs
+    css = ''.join(out.files[p].decode() for p in out.files if p.endswith('.css'))
+    assert 'blockquote{ margin:1em 0;' in css                      # 引文块不再整体左缩
+    assert 'blockquote p.quote-title{' in css and 'font-weight:bold' in css

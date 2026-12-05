@@ -318,6 +318,9 @@ def make_poem(ctx: _Ctx, run: list, title, author, level: str, hinted: bool = Fa
     texts = [t for t, _ in all_lines if t]
     base = min((w for t, w in all_lines if t), default=0)
     indents = [min(3, int(-(-(w - base) // 2))) if t else 0 for t, w in all_lines]
+    # 八行以上的诗里只有一行带缩进：原书的排版失误，不是格式，去掉（04 4.7.2.12）
+    if len(indents) >= 8 and sum(1 for x in indents if x) == 1:
+        indents = [0] * len(indents)
     lens = [len(_clean(t)) for t in texts]
     cls = ' '.join((c.el.get('class') or '') for c in run).lower()
     if any(indents) or 'left' in cls:

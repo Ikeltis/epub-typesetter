@@ -582,3 +582,33 @@ def test_centered_dedicatee_not_part_of_epigraph():
     out, _, _ = rebuild(c1)
     _, q = find(out, lambda e: e.tag == X + 'blockquote' and e.get(EPUB_T) == 'epigraph')
     assert q is not None and '安娜' not in ''.join(q.itertext())
+
+
+L = ['世人都晓神仙好，惟有功名忘不了！', '古今将相在何方？荒冢一堆草没了。',
+     '世人都晓神仙好，只有金银忘不了！', '终朝只恨聚无多，及到多时眼闭了。',
+     '世人都晓神仙好，只有娇妻忘不了！', '君生日日说恩情，君死又随人去了。',
+     '世人都晓神仙好，只有儿孙忘不了！', '痴心父母古来多，孝顺儿孙谁见了？']
+
+
+def _song(extra: set) -> str:
+    """一行一段的诗，各行缩进 4 个全角空格；extra 里的行多缩 2 个（相对缩进 1 级）。"""
+    return ('<h1>第一章</h1>' + P + '<p>口内念着几句言词，道是：</p>'
+            + ''.join(f'<p>{"　" * (6 if k in extra else 4)}{t}</p>' for k, t in enumerate(L)) + P)
+
+
+def test_lone_indented_verse_line_is_a_typo():
+    """八行诗里只有一行比别行多缩一级：当作原书的排版失误去掉（04 4.7.2.12）。"""
+    out, rep, _ = rebuild(_song({3}))
+    _, box = find(out, lambda e: 'poem-quote' in (e.get('class') or ''))
+    lines = box.find(X + 'p').findall(X + 'span')
+    assert [s.text for s in lines] == L
+    assert all(s.get('class') == 'line' for s in lines)          # 没有一行带 indent-N
+
+
+def test_alternating_verse_indent_is_kept():
+    """两行及以上缩进是格式（交替缩进），照留（04 4.7.2.12）。"""
+    out, rep, _ = rebuild(_song({1, 3}))
+    _, box = find(out, lambda e: 'poem-quote' in (e.get('class') or ''))
+    lines = box.find(X + 'p').findall(X + 'span')
+    assert [s.get('class') for s in lines] == ['line', 'line indent-1', 'line', 'line indent-1',
+                                              'line', 'line', 'line', 'line']

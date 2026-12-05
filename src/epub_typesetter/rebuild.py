@@ -1841,12 +1841,21 @@ class Rebuilder:
     def _rebuild_nav(self, trees, has_cover: bool) -> None:
         book = self.book
         entries = []
+        prev_kind = ''
         for ch, html in trees:
             heads = [h for h in html.iter(X + 'h2', X + 'h3', X + 'h4')
                      if set((h.get('class') or '').split()) & {'part-title', 'chapter-title', 'section-title'}]
             for k, h in enumerate(heads):
                 entries.append(Entry(int(h.tag[-1]) - 1, _nav_label(h), ch.path,
                                      '' if k == 0 else h.get('id')))
+            if not heads and ch.page:                 # 无标题页（献词、题词）：用页名进目录（04 4.2.3.5）
+                sec = next((s for s in html.iter(X + 'section') if s.get('aria-label')), None)
+                if sec is not None and entries:
+                    # 层级同前一条；前一条是部（合集里每册各有献词）时降一级，嵌在这一部下面
+                    lv = entries[-1].depth + (1 if prev_kind == 'part' else 0)
+                    entries.append(Entry(max(lv, 1), sec.get('aria-label'), ch.path, ''))
+            if heads:
+                prev_kind = ch.kind
         chapters = [ch for ch, _ in trees]
         if not entries and chapters:                  # 全书没有标题：至少给一条指向正文开头
             entries.append(Entry(1, self._book_title() or '正文', chapters[0].path, ''))

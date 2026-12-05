@@ -814,3 +814,24 @@ def test_drop_single_non_heading_block():
     xs = ''.join(out.files[p].decode() for p in out.files if p.endswith('.xhtml'))
     assert '注：' not in xs and '说明正文。' in xs and '甲。' in xs and '乙。' in xs
     assert xs.count('<hr') == 1                                              # 第一章里的分隔线还在
+
+
+def test_dedication_page_in_nav():
+    """无标题的献词页在目录里立一条「献词」（04 4.2.3.5）：前一条是部时嵌在这一部下面，和各章同级。"""
+    ded = XHTML11.format(title='献词', body='<div><p style="text-align: center">献给母亲</p></div>')
+    opf = OPF2.replace('<item id="cover-img"', '<item id="c3" href="Text/c3.xhtml" media-type="application/xhtml+xml"/>'
+                       '<item id="cover-img"')
+    # 书名页（部标题）→ 献词 → 各章：和哈利·波特每册一样
+    opf = opf.replace('<itemref idref="c1"/>', '<itemref idref="c1"/><itemref idref="c3"/>')
+    body = XHTML11.format(title='正文', body='<h2>第1章 开端</h2><p>甲书开头。</p><h2>第2章 远行</h2><p>乙。</p>')
+    title = XHTML11.format(title='书名页', body='<h1 title="Ⅰ 甲书"><img alt="t1" src="../Images/cover.jpg"/></h1>')
+    files = {'OEBPS/content.opf': opf, 'OEBPS/Text/c1.xhtml': title, 'OEBPS/Text/c2.xhtml': body,
+             'OEBPS/Text/c3.xhtml': ded}
+    b = Book.load(make_epub(files))
+    rep = optimize(b)
+    out = Book.load(b.to_bytes())
+    assert compare_blocks(rep.analysis.blocks, REMOVED_ROLES, out).ok
+    labels = [li.find(f'{X}a').text for li in _nav_top(out)]
+    assert labels == ['Ⅰ 甲书', '献词', '第1章　开端', '第2章　远行']    # 书名页之后、各章之前，同级
+    xs = ''.join(out.files[p].decode() for p in out.files if p.endswith('.xhtml'))
+    assert '献给母亲' in xs and '>献词</h' not in xs                    # 页上不因此加标题

@@ -9,8 +9,8 @@
 用户的决定存成 decisions：
   {"version": 1, "clusters": {簇键: 角色}, "kinds": {类别: 是否接受}, "items": {结构或建议的键: 是否接受},
    "heads": {块键: part/chapter/section/subsection/para}, "matter": {块键: 辅文类型}, "alts": {图片键: 描述},
-   "titles": {标题块键: 改后的标题文字}, "drop": {标题块键: true}}
-drop 删除的是这个标题到下一个同级或更高级标题之间的全部内容（rebuild.py）。
+   "titles": {标题块键: 改后的标题文字}, "drop": {标题块键或单个块的键: true}}
+drop 删除的是这个标题到下一个同级或更高级标题之间的全部内容；键是普通块（分隔线、段落）时只删这一块（rebuild.py）。
 建议的类别在 kinds/items 里以「s-」开头（如 s-poem），与已识别的结构区分。
 """
 from __future__ import annotations

@@ -530,6 +530,8 @@ class Rebuilder:
             span = set(range(start, end))
             doomed |= span
             h.attrs['drop_blocks'] = sum(1 for i in span if blocks[i].role not in REMOVED_ROLES)
+        # 不是标题的块（某条分隔线、某一段）：只删这一块
+        doomed |= {b.idx for b in blocks if b.role != 'heading' and keys[b.idx] in self.an.drop}
         if not doomed:
             return
         owner = {}                                       # id(<a>) → 所在块

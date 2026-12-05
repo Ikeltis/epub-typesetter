@@ -792,3 +792,25 @@ def test_spaced_single_characters_in_title_joined():
     assert compare_blocks(rep.analysis.blocks, REMOVED_ROLES, out).ok
     labels = [li.find(f'{X}a').text for li in _nav_top(out)]
     assert labels[:3] == ['第一章　巫师', '第二章　魔法部', '第三章　魔法 世界']    # 两字一段的不并
+
+
+def test_drop_single_non_heading_block():
+    """确认板 drop 的键是普通块（某条分隔线、某一段）：只删这一块，同样式的其他块照留。"""
+    from epub_typesetter import board
+    from epub_typesetter.semantic import block_keys
+    body = XHTML11.format(title='说明', body=(
+        '<h1>制作说明</h1><p>说明正文。</p><hr class="line"/><p class="note">注：阅读器设置提示。</p>'
+        '<h1>第一章</h1><p>甲。</p><hr class="line"/><p>乙。</p>'))
+    src = make_epub({'OEBPS/Text/c1.xhtml': body})
+    an = analyze(Book.load(src))
+    keys = block_keys(an.blocks)
+    note = next(b for b in an.blocks if b.text.startswith('注：'))
+    d = board.empty()
+    d['drop'] = {keys[note.idx - 1]: True, keys[note.idx]: True}
+    b = Book.load(src)
+    rep = optimize(b, decisions=d)
+    out = Book.load(b.to_bytes())
+    assert compare_blocks(rep.analysis.blocks, REMOVED_ROLES, out).ok
+    xs = ''.join(out.files[p].decode() for p in out.files if p.endswith('.xhtml'))
+    assert '注：' not in xs and '说明正文。' in xs and '甲。' in xs and '乙。' in xs
+    assert xs.count('<hr') == 1                                              # 第一章里的分隔线还在

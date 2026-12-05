@@ -547,7 +547,8 @@ def test_blockquote_paragraphs_and_quoted_songs():
     assert re.search(r'<blockquote><p>有关七月三十一日', xs)                  # 文章：引文，不是诗
     assert re.search(r'<blockquote><p>“七层', xs) and 'poem-quote' not in xs.split('广播响起')[1]
     css = out.files['OEBPS/styles/typesetter.css'].decode()
-    assert '.poem-quote{ margin-top:.75em; margin-bottom:.75em; }' in css     # 引诗保留 blockquote 左缩进
+    assert '.poem-quote{ margin:.75em 0 .75em 2em; }' in css                  # 诗自己左缩 2em（blockquote 已不左缩）
+    assert 'blockquote{ margin:1em 0;' in css                                 # 引文块本身不左缩
 
 
 def test_preview_spine_has_toc_levels(tmp_path):

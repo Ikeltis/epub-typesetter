@@ -18,7 +18,7 @@
 /* 居左型：首行 2em，回行 3em */
 .poem-left span.line{ padding-left:3em; text-indent:-1em; }
 .poem-left p.poem-title, .poem-left p.poem-author, .poem-left p.poem-preface{ padding-left:2em; }
-.poem-quote.poem-left span.line{ padding-left:1em; text-indent:-1em; }        /* 引诗已整体左缩 2em，回行再悬挂 1em */
+.poem-quote.poem-left span.line{ padding-left:0; text-indent:0; }             /* 引诗已整体左缩 2em，块内回行顶格（2026-12-06 用户定） */
 .poem-quote.poem-left p.poem-title, .poem-quote.poem-left p.poem-author{ padding-left:0; }
 /* 词曲型：整句缩进，不悬挂 */
 .poem-ci span.line{ padding-left:2em; text-indent:0; }

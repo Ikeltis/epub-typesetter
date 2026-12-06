@@ -15,8 +15,9 @@
 
 /* 居中型 */
 .poem-center p.stanza, .poem-center p.poem-title, .poem-center p.poem-author{ text-align:center; }
-/* 居左型：各行左对齐，折行不缩进（整首靠容器的左缩与叙述分开） */
-.poem-left span.line, .poem-quote.poem-left span.line{ padding-left:0; text-indent:0; }
+/* 居左型：诗行照正常段落——行首缩 2em，折行顶格突出；整块不再左缩 */
+.poem.poem-left, .poem-quote.poem-left{ margin-left:0; }
+.poem-left span.line, .poem-quote.poem-left span.line{ padding-left:0; text-indent:2em; }
 .poem-left p.poem-title, .poem-left p.poem-author, .poem-left p.poem-preface,
 .poem-quote.poem-left p.poem-title, .poem-quote.poem-left p.poem-author{ padding-left:0; }
 /* 词曲型：整句缩进，不悬挂 */

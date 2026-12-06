@@ -53,7 +53,7 @@ p.subtitle{ margin:-.8em 0 1.5em; font-size:.9em; text-indent:0; text-align:left
 .title-num, .title-name{ display:block; }        /* 两行显示时；两 span 之间保留全角空格 */
 
 /* ===== 3. 引文 ===== */
-blockquote{ margin:.75em 0 .75em 2em; padding:0; }            /* [书] 左2em，上下.75em */
+blockquote{ margin:.75em 0; padding:0; }                     /* 不整体缩进（2026-12-05 用户定）；上下.75em，靠楷体区分 */
 blockquote p{ margin:.35em 0; line-height:1.5; text-indent:2em;
   font-family:"Kaiti SC","STKaiti","KaiTi",serif; }           /* [书] 楷体；行高≥1.4 */
 

@@ -7,7 +7,8 @@ body{ text-orientation:mixed; }
 h1, .chapter-title, .part-title{ margin:0; margin-block-end:2em; text-align:start; }
 h2{ margin:0; margin-block:1.5em .8em; }
 p.gap{ margin:0; margin-block-start:1.5em; }
-blockquote{ margin:0; margin-block:.75em; margin-inline-start:2em; }
+blockquote{ margin:0; margin-block:.75em; }
+.poem-quote{ margin:0; margin-block:.75em; margin-inline-start:2em; }   /* 引诗仍整体缩 2em */
 blockquote p{ margin:0; margin-block:.35em; }
 ul, ol{ margin:0; margin-block:.5em; padding:0; padding-inline-start:3.2em; }   /* 同 4.10.3.11 */
 figure{ margin:0; margin-block:.8em; }

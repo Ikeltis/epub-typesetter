@@ -39,13 +39,14 @@ async function loadSpine() {
 watch(() => [props.modelValue, props.rid], loadSpine, { immediate: true })
 
 // 模拟阅读器：页边距、强制改色（夜间、护眼）、字号缩放
+// 护眼只换底色和正文色，书里的强调色（.accent，如咒语的红字）保留；夜间全部强制改色
 const THEMES = {
   day: '',
   night: `html, body { background: #121212 !important; }
     body, body *:not(img):not(svg):not(image) { color: #dcdcdc !important; background-color: transparent !important; border-color: #555 !important; }
     a, a * { color: #8ab4f8 !important; }`,
   sepia: `html, body { background: #f4ecd8 !important; }
-    body, body *:not(img):not(svg):not(image) { color: #5b4636 !important; background-color: transparent !important; }`,
+    body, body *:not(img):not(svg):not(image):not(.accent):not(.accent *) { color: #5b4636 !important; background-color: transparent !important; }`,
 }
 function inject() {
   const doc = frame.value?.contentDocument

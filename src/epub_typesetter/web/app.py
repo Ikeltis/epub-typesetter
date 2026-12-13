@@ -18,7 +18,7 @@ from .. import options as opt
 from ..llm.client import LLM, LLMError
 from ..llm.settings import LLMSettings
 from ..waivers import WaiverFileError, WaiverSet
-from . import jobs, preview, reader, store
+from . import covers, jobs, preview, reader, store
 
 MAX_UPLOAD = int(os.environ.get('EPUBTS_MAX_UPLOAD_MB', '300')) * 1024 * 1024
 CATEGORIES = {'STR': '结构', 'SEM': '语义', 'STY': '样式', 'TYP': '排版', 'TXT': '文本', 'RES': '资源',
@@ -221,6 +221,23 @@ def get_asset(pid: str, path: str):
                     return Response(z.read(path), media_type=mimetypes.guess_type(path)[0] or 'application/octet-stream',
                                     headers={'Cache-Control': 'private, max-age=3600'})
     raise HTTPException(404, '找不到这张图')
+
+
+@app.get('/api/books/{pid}/cover')
+def get_cover(pid: str):
+    """书的封面图（界面左上角）。先找原书里的封面，原书没标的再看修复版；都没有就 404，界面退回题签。"""
+    import mimetypes
+    import zipfile
+    from fastapi.responses import Response
+    _meta_or_404(pid)
+    hit = covers.find([store.path(pid, 'original.epub'), store.path(pid, 'fixed.epub')])
+    if not hit:
+        raise HTTPException(404, '这本书没有封面图')
+    epub, path = hit
+    with zipfile.ZipFile(epub) as z:
+        data = z.read(path)
+    return Response(data, media_type=mimetypes.guess_type(path)[0] or 'application/octet-stream',
+                    headers={'Cache-Control': 'private, max-age=3600'})
 
 
 @app.post('/api/books/{pid}/llm', status_code=202)

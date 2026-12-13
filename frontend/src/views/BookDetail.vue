@@ -65,6 +65,14 @@ const slipSize = computed(() => {
   const n = [...(meta.value?.title || meta.value?.filename || '')].length
   return n <= 6 ? 'l' : n <= 11 ? 'm' : 's'
 })
+// 左上角：有封面图就用书自己的封面；没有（如 TXT 转来的）才用题签，书衣颜色按书名在几种传统色里取
+const cover = ref('loading')                     // loading | img | none
+const BOOK_CLOTH = ['#263553', '#6f4a2e', '#2f5a4c', '#5b3a3f', '#1f3a5f', '#6b5a24']   // 磁青 赭石 松绿 栗壳 藏蓝 黄栌
+const clothColor = computed(() => {
+  let h = 0
+  for (const ch of meta.value?.title || meta.value?.filename || '') h = (h * 31 + ch.codePointAt(0)) >>> 0
+  return BOOK_CLOTH[h % BOOK_CLOTH.length]
+})
 const previewWant = ref('')
 function preview(which) {
   previewWant.value = which
@@ -143,11 +151,14 @@ onUnmounted(() => { clearTimeout(timer); window.removeEventListener('hashchange'
     <!-- ======== 左：这本书 ======== -->
     <aside class="bookside" aria-label="这本书">
       <a href="#/" class="back small">返回书库</a>
-      <div class="bookcover">
-        <div class="slip" :class="'slip-' + slipSize">
-          <h1 class="slip-title" :title="meta.title || meta.filename">{{ meta.title || meta.filename }}</h1>
+      <div class="bookcover" :class="'is-' + cover" :style="cover === 'none' ? { '--bookcover': clothColor } : null">
+        <img v-if="cover !== 'none'" :src="`/api/books/${id}/cover`" alt="" decoding="async"
+             @load="cover = 'img'" @error="cover = 'none'" />
+        <div v-else class="slip" :class="'slip-' + slipSize" aria-hidden="true">
+          <span class="slip-title">{{ meta.title || meta.filename }}</span>
         </div>
       </div>
+      <h1 class="book-name book-text">{{ meta.title || meta.filename }}</h1>
       <div class="byline">
         <p class="author">{{ meta.author || '作者不详' }}</p>
         <StatusBadge :status="meta.status" />
@@ -400,11 +411,19 @@ onUnmounted(() => { clearTimeout(timer); window.removeEventListener('hashchange'
 .back { color: var(--ink-2); text-decoration: none; align-self: flex-start; }
 .back::before { content: "‹ "; }
 .back:hover { color: var(--ink); }
-.bookcover { position: relative; height: 264px; padding: 18px 0 0 18px; border-radius: 2px 5px 5px 2px; background: var(--bookcover);
+.bookcover { position: relative; border-radius: 2px 4px 4px 2px; overflow: hidden; }
+/* 封面图：按原比例铺满宽度，太长的截到 320px；细边框免得白封面化进纸里 */
+.bookcover.is-loading { aspect-ratio: 2 / 3; max-height: 320px; background: var(--sheet-2); }
+.bookcover img { display: block; width: 100%; height: auto; max-height: 320px; object-fit: cover; object-position: top; }
+.bookcover.is-img { box-shadow: 0 0 0 1px rgb(0 0 0 / .08), 0 6px 18px rgb(19 25 37 / .18); }
+.bookcover.is-loading img { position: absolute; inset: 0; opacity: 0; }
+/* 没有封面图：书衣 + 题签 */
+.bookcover.is-none { height: 264px; padding: 18px 0 0 18px; background: var(--bookcover);
   box-shadow: inset 7px 0 0 rgb(0 0 0 / .18); display: flex; align-items: flex-start; }
+.book-name { font-size: var(--t2); font-weight: 700; line-height: 1.3; margin: 4px 0 -6px; overflow-wrap: anywhere; }
 .slip { background: var(--slip); padding: 14px 9px; height: 198px; overflow: hidden;
   box-shadow: inset 0 0 0 3px var(--slip), inset 0 0 0 4px color-mix(in srgb, var(--bookcover) 55%, transparent); }
-.slip-title { writing-mode: vertical-rl; font-family: var(--serif); font-weight: 700; color: #1e2228; line-height: 1.25;
+.slip-title { display: block; writing-mode: vertical-rl; font-family: var(--serif); font-weight: 700; color: #1e2228; line-height: 1.25;
   letter-spacing: .12em; max-height: 170px; overflow: hidden; text-orientation: upright; }
 .slip-l .slip-title { font-size: 25px; }
 .slip-m .slip-title { font-size: 18px; }
@@ -488,7 +507,10 @@ table.compact { width: auto; min-width: 240px; }
   .desk, .desk.has-side { grid-template-columns: minmax(0, 1fr); gap: 20px; }
   .bookside { position: static; display: grid; grid-template-columns: 112px minmax(0, 1fr); gap: 8px 16px; }
   .back { grid-column: 1 / -1; }
-  .bookcover { grid-row: span 3; height: 150px; padding: 10px 0 0 10px; }
+  .bookcover { grid-row: span 4; align-self: start; }
+  .bookcover img { max-height: 170px; }
+  .bookcover.is-none { height: 150px; padding: 10px 0 0 10px; }
+  .book-name { font-size: var(--t1); margin: 0; }
   .slip { height: 128px; padding: 8px 5px; }
   .slip-title { max-height: 112px; }
   .slip-l .slip-title { font-size: 15px; } .slip-m .slip-title { font-size: 12px; } .slip-s .slip-title { font-size: 11px; }

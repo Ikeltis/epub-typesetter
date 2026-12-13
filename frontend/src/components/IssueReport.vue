@@ -1,7 +1,7 @@
 <script setup>
 // 问题报告（guide/07 §6.4）：默认按规则分组（一条规则一张卡片，各文件逐行列出）；也可切换为按文件分组
 // （全书级问题置顶，每条问题一张卡片）。都带修改提示、规范条目、命中列表与豁免操作。
-import { ref, computed, watch } from 'vue'
+import { ref, computed, watch, nextTick } from 'vue'
 import { api } from '../api.js'
 
 const props = defineProps({
@@ -64,10 +64,26 @@ const openCount = (list) => list.filter((d) => d.status !== 'waived').length
 
 // ---------- 豁免对话框 ----------
 const dlg = ref(null)          // { issue, hit, scope, reason }
+const reasonBox = ref(null)
+let opener = null              // 关闭对话框后把焦点还给打开它的按钮
 
 function openDialog(issue, hit = null) {
+  opener = document.activeElement
   dlg.value = { issue, hit, scope: hit ? 'here' : (issue.file ? 'file' : 'book'), reason: '' }
   error.value = ''
+  nextTick(() => reasonBox.value?.focus())
+}
+function closeDialog() {
+  dlg.value = null
+  nextTick(() => opener?.focus?.())
+}
+// 焦点留在对话框内：Tab 到最后一个控件后回到第一个
+function trapTab(e) {
+  const els = [...e.currentTarget.querySelectorAll('button, input, textarea, select, a[href]')].filter((x) => !x.disabled)
+  if (!els.length) return
+  const [first, last] = [els[0], els[els.length - 1]]
+  if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus() }
+  else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus() }
 }
 
 function whereOf(hit) {
@@ -84,7 +100,7 @@ async function saveWaiver() {
   if (scope === 'here' && hit) w.where = whereOf(hit)
   try {
     await api.addWaiver(props.pid, w)
-    dlg.value = null
+    closeDialog()
     emit('changed')
   } catch (e) { error.value = e.message }
 }
@@ -99,22 +115,24 @@ async function unwaive(wid) {
 
 <template>
   <div class="row bar">
+    <div class="row tallies num">
     <span class="badge error">错误 {{ report.summary.error }}</span>
     <span class="badge warning">警告 {{ report.summary.warning }}</span>
     <span class="badge">提示 {{ report.summary.info }}</span>
     <span class="badge waived">已豁免 {{ report.summary.waived }}</span>
     <span class="muted small">可自动修复 {{ report.summary.auto_fixable }}</span>
-    <span class="spacer"></span>
-    <div class="seg" title="分组方式">
-      <button :class="{ on: view === 'rule' }" @click="view = 'rule'">按规则</button>
-      <button :class="{ on: view === 'file' }" @click="view = 'file'">按文件</button>
     </div>
-    <select v-model="sev"><option value="">全部严重度</option><option v-for="(n, k) in SEV" :key="k" :value="k">{{ n }}</option></select>
-    <select v-model="cat"><option value="">全部类别</option><option v-for="(n, k) in CATS" :key="k" :value="k">{{ n }}</option></select>
-    <label class="small"><input v-model="showWaived" type="checkbox" /> 显示已豁免</label>
+    <span class="spacer"></span>
+    <div class="seg" role="group" aria-label="分组方式">
+      <button :aria-pressed="view === 'rule'" @click="view = 'rule'">按规则</button>
+      <button :aria-pressed="view === 'file'" @click="view = 'file'">按文件</button>
+    </div>
+    <select v-model="sev" class="sm" aria-label="按严重度筛选"><option value="">全部严重度</option><option v-for="(n, k) in SEV" :key="k" :value="k">{{ n }}</option></select>
+    <select v-model="cat" class="sm" aria-label="按类别筛选"><option value="">全部类别</option><option v-for="(n, k) in CATS" :key="k" :value="k">{{ n }}</option></select>
+    <label class="small check"><input v-model="showWaived" type="checkbox" /> 显示已豁免</label>
   </div>
-  <p v-if="error" class="notice error">{{ error }}</p>
-  <p v-if="!items.length" class="notice ok">没有发现问题。</p>
+  <p v-if="error && !dlg" class="notice error" role="alert">{{ error }}</p>
+  <p v-if="!items.length" class="notice ok">{{ (report.issues || []).length ? '没有符合筛选条件的问题。' : '没有发现问题。' }}</p>
 
   <template v-if="view === 'rule'">
     <div v-for="g in byRule" :key="g.rule" class="issue rule" :class="{ waived: !g.open }">
@@ -148,7 +166,7 @@ async function unwaive(wid) {
               </div>
             </td>
             <td class="act">
-              <button v-if="d.hits.some((h) => h.xpath || h.snippet)" class="link" @click="expanded[d.key] = !expanded[d.key]">
+              <button v-if="d.hits.some((h) => h.xpath || h.snippet)" class="link" :aria-expanded="!!expanded[d.key]" @click="expanded[d.key] = !expanded[d.key]">
                 {{ expanded[d.key] ? '收起' : '位置' }}<template v-if="d.hit_count > 1">（{{ d.hit_count }}）</template></button>
               <button v-if="d.status !== 'waived' && d.rule_id !== 'STR-024'" class="link" :disabled="busy" @click="openDialog(d)">忽略…</button>
             </td>
@@ -157,7 +175,7 @@ async function unwaive(wid) {
             <table><tbody>
               <tr v-for="(h, i) in d.hits" :key="i" :class="{ waived: h.waived }">
                 <td class="mono small loc">{{ h.line ?? h.xpath }}</td>
-                <td class="mono small">{{ h.snippet }}</td>
+                <td class="mono small break">{{ h.snippet }}</td>
                 <td class="act">
                   <span v-if="h.waived" class="badge waived">已豁免</span>
                   <button v-else-if="h.xpath" class="link" :disabled="busy" @click="openDialog(d, h)">忽略此处</button>
@@ -203,7 +221,7 @@ async function unwaive(wid) {
         <table><tbody>
           <tr v-for="(h, i) in d.hits" :key="i" :class="{ waived: h.waived }">
             <td class="mono small loc">{{ h.line ?? h.xpath }}</td>
-            <td class="mono small">{{ h.snippet }}</td>
+            <td class="mono small break">{{ h.snippet }}</td>
             <td class="act">
               <span v-if="h.waived" class="badge waived">已豁免</span>
               <button v-else-if="h.xpath" class="link" :disabled="busy" @click="openDialog(d, h)">忽略此处</button>
@@ -213,57 +231,53 @@ async function unwaive(wid) {
         <p v-if="d.hits_truncated" class="muted small">另有 {{ d.hits_truncated }} 处未列出（命令行 <code>check --hits all</code> 可看全部）</p>
       </details>
       <div v-if="d.status !== 'waived' && d.rule_id !== 'STR-024'" class="row">
-        <button class="small-btn" :disabled="busy" @click="openDialog(d)">忽略此问题…</button>
+        <button class="sm" :disabled="busy" @click="openDialog(d)">忽略此问题…</button>
       </div>
     </div>
   </details>
 
-  <div v-if="dlg" class="overlay" @click.self="dlg = null">
-    <form class="card dialog" @submit.prevent="saveWaiver">
-      <h3>忽略此问题</h3>
+  <div v-if="dlg" class="overlay" @click.self="closeDialog" @keydown.esc="closeDialog">
+    <form class="card dialog" role="dialog" aria-modal="true" aria-labelledby="waive-title" @submit.prevent="saveWaiver" @keydown.tab="trapTab">
+      <h2 id="waive-title">忽略此问题</h2>
       <p class="small"><code>{{ dlg.issue.rule_id }}</code> {{ dlg.issue.message }}</p>
       <p class="small muted mono">{{ dlg.issue.file || '（全书）' }}</p>
       <fieldset>
-        <label v-if="dlg.hit"><input v-model="dlg.scope" type="radio" value="here" /> 仅此处
+        <legend class="small muted">范围</legend>
+        <label v-if="dlg.hit" class="check"><input v-model="dlg.scope" type="radio" name="scope" value="here" /> 仅此处
           <span class="muted small mono">{{ dlg.hit.anchor ? `文字「${dlg.hit.anchor.quote}」` : (dlg.hit.selector || dlg.hit.xpath) }}</span></label>
-        <label v-if="dlg.issue.file"><input v-model="dlg.scope" type="radio" value="file" /> 此文件内同类问题</label>
-        <label><input v-model="dlg.scope" type="radio" value="book" /> 全书同类问题</label>
+        <label v-if="dlg.issue.file" class="check"><input v-model="dlg.scope" type="radio" name="scope" value="file" /> 此文件内同类问题</label>
+        <label class="check"><input v-model="dlg.scope" type="radio" name="scope" value="book" /> 全书同类问题</label>
       </fieldset>
-      <label class="small">理由（必填，供日后核对）
-        <textarea v-model="dlg.reason" rows="3" placeholder="例如：作者有意在此留出空白" required></textarea>
+      <label class="small reason-label">理由（必填，供日后核对）
+        <textarea ref="reasonBox" v-model="dlg.reason" name="reason" rows="3" autocomplete="off" placeholder="例如：作者有意在此留出空白…" required></textarea>
       </label>
       <p class="muted small">被忽略的问题仍会在报告里显示为「已豁免」，下次修复时跳过对应的自动修复。</p>
-      <p v-if="error" class="notice error">{{ error }}</p>
+      <p v-if="error" class="notice error" role="alert">{{ error }}</p>
       <div class="row">
         <span class="spacer"></span>
-        <button type="button" @click="dlg = null">取消</button>
-        <button class="primary" type="submit" :disabled="!dlg.reason.trim()">保存</button>
+        <button type="button" @click="closeDialog">取消</button>
+        <button class="primary" type="submit" :disabled="!dlg.reason.trim()">保存豁免</button>
       </div>
     </form>
   </div>
 </template>
 
 <style scoped>
-.bar { flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
-.issue { padding: 10px 12px; margin: 8px 0; border: 1px solid var(--border); border-radius: var(--radius); }
+.bar { flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+.tallies { gap: 6px; }
+.issue { padding: 12px 14px; margin: 10px 0; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); }
+.issue .row { gap: 8px; }
 .issue.waived { opacity: .6; }
 .issue > p { margin: 4px 0; }
-.hint { font-size: 14px; padding-left: 8px; border-left: 3px solid var(--accent); }
+.hint { font-size: 14px; padding: 2px 0 2px 10px; border-left: 3px solid var(--accent); }
 .badge.waived { background: var(--info-weak); color: var(--muted); }
 .badge.fix.auto { background: var(--ok-weak); color: var(--ok); }
 .badge.fix.suggest { background: var(--warning-weak); color: var(--warning); }
-.badge.fix.llm { background: #efe6fb; color: #6f42c1; }
+.badge.fix.llm { background: var(--llm-weak); color: var(--llm); }
 .hits { border-top: none; padding: 4px 0; }
 tr.waived td { color: var(--muted); }
 .loc { width: 1%; white-space: nowrap; }
 .act { width: 1%; white-space: nowrap; text-align: right; }
-button.link { border: none; background: none; padding: 0 4px; color: var(--accent); font-size: 13px; cursor: pointer; }
-.small-btn { font-size: 13px; padding: 2px 10px; }
-.seg { display: inline-flex; }
-.seg button { border-radius: 0; margin-left: -1px; padding: 3px 10px; font-size: 13px; }
-.seg button:first-child { border-radius: 6px 0 0 6px; margin-left: 0; }
-.seg button:last-child { border-radius: 0 6px 6px 0; }
-.seg button.on { background: var(--accent); border-color: var(--accent); color: #fff; }
 .rtitle { font-weight: 600; }
 .files { margin-top: 6px; }
 .files > tbody > tr > td { padding: 6px 8px; }
@@ -271,10 +285,9 @@ button.link { border: none; background: none; padding: 0 4px; color: var(--accen
 .fname { width: 1%; white-space: nowrap; }
 .hitrow > td { background: var(--bg); padding: 4px 8px 8px; }
 .hitrow table td { padding: 4px 8px; }
-.overlay { position: fixed; inset: 0; background: rgb(0 0 0 / .35); display: flex; align-items: center; justify-content: center; z-index: 10; }
-.dialog { width: min(520px, 92vw); display: flex; flex-direction: column; gap: 8px; }
-.dialog h3 { margin: 0; }
-.dialog fieldset { border: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 4px; }
-.dialog textarea { width: 100%; box-sizing: border-box; margin-top: 4px; font: inherit; }
-@media (prefers-color-scheme: dark) { .badge.fix.llm { background: #2d2340; color: #c8a8ff; } }
+.dialog fieldset { display: flex; flex-direction: column; gap: 6px; }
+.dialog legend { margin-bottom: 4px; }
+.reason-label { display: flex; flex-direction: column; gap: 4px; }
+.dialog textarea { width: 100%; }
+.dialog p { margin: 0; }
 </style>

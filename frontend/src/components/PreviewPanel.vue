@@ -47,22 +47,25 @@ const NOTE = '直接打开书里的章节文件渲染，和阅读器看到的一
 
 <template>
   <div class="row controls">
-    <span class="muted small">屏宽</span>
-    <div class="seg"><button v-for="(d, k) in DEVICES" :key="k" :class="{ on: device === k }" @click="device = k">{{ d[2] }}</button></div>
-    <span class="muted small">显示</span>
-    <div class="seg">
-      <button :class="{ on: theme === 'day' }" @click="theme = 'day'">日间</button>
-      <button :class="{ on: theme === 'night' }" @click="theme = 'night'">夜间</button>
-      <button :class="{ on: theme === 'sepia' }" @click="theme = 'sepia'">护眼</button>
-    </div>
-    <span class="muted small">字号</span>
-    <div class="seg">
-      <button @click="fontScale = Math.max(70, fontScale - 10)">A−</button>
-      <button class="mono" @click="fontScale = 100">{{ fontScale }}%</button>
-      <button @click="fontScale = Math.min(200, fontScale + 10)">A+</button>
-    </div>
-    <label v-if="!rid" class="small"><input v-model="compare" type="checkbox" /> 并排对比</label>
-    <span v-if="side" class="muted small help" :title="NOTE">ⓘ</span>
+    <div class="ctl"><span id="pv-device" class="muted small">屏宽</span>
+      <div class="seg" role="group" aria-labelledby="pv-device"><button v-for="(d, k) in DEVICES" :key="k" :aria-pressed="device === k" @click="device = k">{{ d[2] }}</button></div></div>
+    <div class="ctl"><span id="pv-theme" class="muted small">显示</span>
+      <div class="seg" role="group" aria-labelledby="pv-theme">
+        <button :aria-pressed="theme === 'day'" @click="theme = 'day'">日间</button>
+        <button :aria-pressed="theme === 'night'" @click="theme = 'night'">夜间</button>
+        <button :aria-pressed="theme === 'sepia'" @click="theme = 'sepia'">护眼</button>
+      </div></div>
+    <div class="ctl"><span id="pv-font" class="muted small">字号</span>
+      <div class="seg" role="group" aria-labelledby="pv-font">
+        <button aria-label="缩小字号" :disabled="fontScale <= 70" @click="fontScale = Math.max(70, fontScale - 10)">A−</button>
+        <button class="num" :aria-label="`字号 ${fontScale}%，点按恢复 100%`" @click="fontScale = 100">{{ fontScale }}%</button>
+        <button aria-label="放大字号" :disabled="fontScale >= 200" @click="fontScale = Math.min(200, fontScale + 10)">A+</button>
+      </div></div>
+    <label v-if="!rid" class="small check"><input v-model="compare" type="checkbox" /> 并排对比</label>
+    <details v-if="side" class="help">
+      <summary class="muted small" aria-label="预览说明">说明</summary>
+      <p class="small muted">{{ NOTE }}</p>
+    </details>
   </div>
   <p v-if="!side" class="muted small">{{ NOTE }}</p>
   <div v-if="rid" class="panes">
@@ -78,13 +81,13 @@ const NOTE = '直接打开书里的章节文件渲染，和阅读器看到的一
 </template>
 
 <style scoped>
-.controls { gap: 8px 10px; flex-wrap: wrap; margin-bottom: 4px; }
-.seg { display: inline-flex; }
-.seg button { border-radius: 0; margin-left: -1px; padding: 3px 10px; font-size: 13px; }
-.seg button:first-child { border-radius: 6px 0 0 6px; margin-left: 0; }
-.seg button:last-child { border-radius: 0 6px 6px 0; }
-.seg button.on { background: var(--accent); border-color: var(--accent); color: #fff; }
-.help { cursor: help; }
+.controls { gap: 8px 14px; flex-wrap: wrap; margin-bottom: 8px; }
+.ctl { display: inline-flex; align-items: center; gap: 6px; }
+.help { border: none; padding: 0; position: relative; }
+.help summary { list-style: none; padding: 2px 6px; }
+.help summary::-webkit-details-marker { display: none; }
+.help[open] p { position: absolute; right: 0; top: 100%; z-index: 5; width: 280px; margin: 4px 0 0; padding: 10px 12px;
+  background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-sm); box-shadow: var(--shadow-lg); }
 .panes { display: flex; gap: 20px; overflow-x: auto; padding-bottom: 6px; }
 .panes > * { flex: 0 1 auto; }
 .panes:not(.two) > * { margin: 0 auto; }

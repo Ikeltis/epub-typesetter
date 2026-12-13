@@ -12,14 +12,15 @@ const groups = computed(() => {
 </script>
 
 <template>
-  <p v-if="!changes.length" class="notice">没有需要自动修复的内容。</p>
+  <p v-if="!changes.length" class="notice ok">没有需要自动修复的内容。</p>
   <details v-for="[rule, lines] in groups" :key="rule">
     <summary class="row">
       <code>{{ rule }}</code><strong>{{ rules[rule]?.title }}</strong>
-      <span class="spacer"></span><span class="muted small">{{ lines.length }} 项</span>
+      <span class="spacer"></span><span class="muted small num">{{ lines.length }} 项</span>
     </summary>
-    <ul class="small">
+    <ul class="small break">
       <li v-for="(l, i) in lines.slice(0, 300)" :key="i">{{ l }}</li>
     </ul>
+    <p v-if="lines.length > 300" class="muted small">只列前 300 项，共 {{ lines.length }} 项。</p>
   </details>
 </template>

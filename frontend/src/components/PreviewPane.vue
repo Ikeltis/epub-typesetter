@@ -82,21 +82,21 @@ const crumb = computed(() => {           // 阅读框上方：所在的部 › �
 <template>
   <div class="pane">
     <div v-if="options.length" class="row bar">
-      <select :value="modelValue" @change="emit('update:modelValue', $event.target.value)">
+      <select class="sm version" :value="modelValue" aria-label="预览哪个版本" @change="emit('update:modelValue', $event.target.value)">
         <option v-for="o in options" :key="o.value" :value="o.value">{{ o.label }}</option>
       </select>
     </div>
     <div class="row bar">
-      <button :disabled="idx === 0" @click="prev">‹</button>
-      <select v-model.number="idx" class="chapter">
+      <button class="sm icon-btn" :disabled="idx === 0" aria-label="上一章" title="上一章" @click="prev">‹</button>
+      <select v-model.number="idx" class="chapter sm" aria-label="章节">
         <option v-for="(s, i) in spine" :key="s.path" :value="i">{{ i + 1 }}. {{ label(s, i) }}</option>
       </select>
-      <button :disabled="idx >= spine.length - 1" @click="next">›</button>
+      <button class="sm icon-btn" :disabled="idx >= spine.length - 1" aria-label="下一章" title="下一章" @click="next">›</button>
     </div>
     <div v-if="crumb" class="small muted crumb">{{ crumb }}</div>
-    <p v-if="error" class="notice error small">{{ error }}</p>
+    <p v-if="error" class="notice error small" role="alert">{{ error }}</p>
     <div class="screen" :class="theme" :style="{ width: width ? width + 'px' : '100%', height: height + 'px' }">
-      <iframe ref="frame" :src="src" sandbox="allow-same-origin" title="预览" @load="inject"></iframe>
+      <iframe ref="frame" :src="src" sandbox="allow-same-origin" :title="`预览：${spine[idx]?.title || ''}`" @load="inject"></iframe>
     </div>
     <div class="muted small mono path">{{ current }}</div>
   </div>
@@ -107,7 +107,9 @@ const crumb = computed(() => {           // 阅读框上方：所在的部 › �
 .bar { gap: 6px; }
 .bar select { max-width: 100%; }
 .chapter { flex: 1; min-width: 0; }
-.screen { border: 10px solid #2b2b2b; border-radius: 18px; background: #fff; overflow: hidden; max-width: 100%; }
+.screen { border: 10px solid #26282b; border-radius: 20px; background: #fff; overflow: hidden; max-width: 100%;
+  box-shadow: 0 0 0 1px rgb(0 0 0 / .2), 0 8px 24px rgb(0 0 0 / .12); }
+.version { align-self: flex-start; }
 .screen.night { background: #121212; }
 .screen.sepia { background: #f4ecd8; }
 iframe { width: 100%; height: 100%; border: 0; display: block; }

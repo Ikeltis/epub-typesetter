@@ -3,6 +3,7 @@
 import { ref, onMounted } from 'vue'
 import { api } from '../api.js'
 import PreviewPanel from '../components/PreviewPanel.vue'
+import { size } from '../format.js'
 
 const props = defineProps({ rid: { type: String, default: '' } })
 
@@ -37,7 +38,7 @@ async function remove(b) {
 }
 
 function onDrop(e) { dragging.value = false; openFiles(e.dataTransfer.files) }
-const size = (n) => n > 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.ceil(n / 1024)} KB`
+function onLeave(e) { if (!e.currentTarget.contains(e.relatedTarget)) dragging.value = false }
 const current = () => books.value.find((b) => b.id === props.rid)
 
 onMounted(load)
@@ -45,42 +46,56 @@ onMounted(load)
 
 <template>
   <div class="reader">
-    <aside class="card shelf" :class="{ dragging }"
-           @dragover.prevent="dragging = true" @dragleave="dragging = false" @drop.prevent="onDrop">
-      <h2>阅读器</h2>
-      <p class="muted small">直接打开一本 EPUB 来看，不做任何处理。拖入文件，或</p>
-      <label class="btn primary"><input type="file" accept=".epub" hidden :disabled="opening"
-             @change="openFiles($event.target.files)" />打开 EPUB</label>
-      <p v-if="opening" class="row small"><span class="spinner"></span>正在打开…</p>
-      <p v-if="error" class="notice error small">{{ error }}</p>
-      <ul class="list">
-        <li v-for="b in books" :key="b.id" :class="{ on: b.id === rid }">
-          <a :href="`#/read/${b.id}`" :title="b.filename">{{ b.filename }}</a>
-          <span class="muted small mono">{{ size(b.size) }}</span>
-          <button class="link danger" title="从阅读器移除" @click="remove(b)">×</button>
-        </li>
-      </ul>
-      <p v-if="!books.length" class="muted small">还没有打开过书。</p>
+    <aside class="card shelf dropzone" :class="{ dragging }" aria-labelledby="shelf-title"
+           @dragover.prevent="dragging = true" @dragleave="onLeave" @drop.prevent="onDrop">
+      <h1 id="shelf-title" class="shelf-title">阅读器</h1>
+      <p class="muted small">直接打开一本 EPUB 来看，不做任何处理。可以把文件拖到这里。</p>
+      <label class="btn primary open-btn" :class="{ disabled: opening }">
+        <input type="file" class="sr-only" accept=".epub" :disabled="opening"
+               @change="openFiles($event.target.files); $event.target.value = ''" />
+        <span v-if="opening" class="spinner" aria-hidden="true"></span>{{ opening ? '正在打开…' : '打开 EPUB' }}</label>
+      <p v-if="error" class="notice error small" role="alert">{{ error }}</p>
+      <nav v-if="books.length" aria-label="打开过的书">
+        <ul class="list">
+          <li v-for="b in books" :key="b.id" :class="{ on: b.id === rid }">
+            <a :href="`#/read/${b.id}`" :title="b.filename" :aria-current="b.id === rid ? 'page' : undefined">{{ b.filename }}</a>
+            <span class="muted small num">{{ size(b.size) }}</span>
+            <button class="quiet icon-btn sm remove" :aria-label="`从阅读器移除《${b.filename}》`" title="从阅读器移除" @click="remove(b)">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+          </li>
+        </ul>
+      </nav>
+      <p v-else class="muted small">还没有打开过书。</p>
     </aside>
-    <section class="card view">
+    <section class="card view" :aria-label="current()?.filename || '阅读'">
       <template v-if="rid">
         <h2 class="title">{{ current()?.filename || '' }}</h2>
         <PreviewPanel :key="rid" :rid="rid" />
       </template>
-      <p v-else class="muted">从左边打开一本 EPUB，或点列表里打开过的书。</p>
+      <div v-else class="empty">
+        <p>从左边打开一本 EPUB，或点列表里打开过的书。</p>
+      </div>
     </section>
   </div>
 </template>
 
 <style scoped>
-.reader { display: grid; grid-template-columns: 260px 1fr; gap: 16px; align-items: start; }
-@media (max-width: 800px) { .reader { grid-template-columns: 1fr; } }
-.shelf.dragging { border-color: var(--accent); background: var(--accent-weak); }
-.shelf h2, .view .title { margin-top: 0; }
-.view .title { font-size: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.list { list-style: none; padding: 0; margin: 12px 0 0; }
-.list li { display: flex; align-items: center; gap: 6px; padding: 5px 6px; border-radius: 6px; }
+.reader { display: grid; grid-template-columns: 280px minmax(0, 1fr); gap: 20px; align-items: start; padding-top: 24px; }
+@media (max-width: 800px) { .reader { grid-template-columns: 1fr; padding-top: 0; } }
+.shelf { position: sticky; top: 16px; }
+@media (max-width: 800px) { .shelf { position: static; } }
+.shelf-title { font-size: 20px; margin: 0 0 4px; }
+.open-btn { width: 100%; cursor: pointer; }
+.open-btn:focus-within { box-shadow: var(--ring); }
+.open-btn.disabled { opacity: .6; pointer-events: none; }
+.view .title { font-size: 16px; margin: 0 0 10px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.list { list-style: none; padding: 0; margin: 14px -8px 0; }
+.list li { display: flex; align-items: center; gap: 6px; padding: 4px 4px 4px 10px; border-radius: var(--radius-sm); }
+.list li:hover { background: var(--bg-sunk); }
 .list li.on { background: var(--accent-weak); }
-.list li a { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-button.link { border: none; background: none; padding: 0 4px; font-size: 15px; cursor: pointer; }
+.list li a { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); text-decoration: none; font-size: 14px; }
+.list li.on a { font-weight: 600; color: var(--accent); }
+.list li a:hover { text-decoration: underline; }
+.remove { color: var(--faint); }
+.remove:hover:not(:disabled) { color: var(--error); }
 </style>

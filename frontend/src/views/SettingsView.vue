@@ -58,13 +58,11 @@ onMounted(load)
 </script>
 
 <template>
-  <div class="page-head">
-    <h1>大模型设置</h1>
-  </div>
+  <h1 class="page-title">大模型设置</h1>
+  <p class="lede">大模型只看书里的片段，只给判断；它的意见要你在确认板上采纳了才算数。</p>
   <p v-if="!s && error" class="notice error" role="alert">{{ error }}</p>
-  <form v-if="s" class="card settings" @submit.prevent="save">
-    <p class="muted small lead">用的是 Claude 原生接口（Anthropic 官方 SDK）。大模型只看书的片段、只给判断，结果在确认板上由你采纳后才生效。
-      这里保存的设置存在服务器的 <code translate="no">data/settings.json</code>，优先于环境变量 <code translate="no">EPUBTS_LLM_*</code>（见仓库里的 <code translate="no">.env.example</code>）。</p>
+  <form v-if="s" class="sheet pane settings" @submit.prevent="save">
+    <p class="muted small lead">走 Claude 原生接口（Anthropic 官方 SDK）。这里保存的设置存在服务器的 <code translate="no">data/settings.json</code>，优先于环境变量 <code translate="no">EPUBTS_LLM_*</code>（见仓库里的 <code translate="no">.env.example</code>）。</p>
 
     <fieldset class="group">
       <legend>连接</legend>
@@ -133,10 +131,10 @@ onMounted(load)
 <style scoped>
 .settings { max-width: 860px; }
 .lead { margin-top: 0; }
-.group { border-top: 1px solid var(--border); padding-top: 14px; margin-top: 18px; }
-.group legend { font-family: var(--font-serif); font-weight: 700; font-size: 16px; padding: 0 8px 0 0; }
+.group { border-top: 1px solid var(--rule); padding-top: 14px; margin-top: 18px; }
+.group legend { font-weight: 650; font-size: var(--t1); padding: 0 8px 0 0; }
 .grid { display: grid; grid-template-columns: 8em minmax(0, 1fr); gap: 14px 16px; align-items: start; margin-top: 6px; }
-.lbl { padding-top: 7px; color: var(--muted); font-size: 14px; }
+.lbl { padding-top: 7px; color: var(--ink-2); font-size: 14px; }
 .grid > div > .check { padding-top: 7px; }
 .inline { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .grid input:not([type=checkbox]):not(.narrow) { width: min(30em, 100%); }

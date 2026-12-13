@@ -223,8 +223,8 @@ function adoptAll(min = 0.8) {
       <thead><tr><th>样例</th><th>原样式</th><th class="num">段数</th><th>角色</th><th v-if="data.llm">大模型</th></tr></thead>
       <tbody>
         <tr v-for="c in clusters" :key="c.key" :class="{ changed: c.key in d.clusters }">
-          <td><div v-for="(s, i) in c.samples" :key="i" class="sample">{{ s.text }}</div></td>
-          <td class="small muted">{{ c.style }}<span v-if="c.body" class="badge ok">正文主流</span></td>
+          <td><div v-for="(s, i) in c.samples" :key="i" class="sample book-text">{{ s.text }}</div></td>
+          <td class="small muted">{{ c.style }}<span v-if="c.body" class="tag lv">正文主流</span></td>
           <td class="num">{{ c.count }}</td>
           <td>
             <select class="sm" :value="clusterRole(c)" :aria-label="`这组段落（${c.count} 段）的角色`" @change="setCluster(c, $event.target.value)">
@@ -236,7 +236,7 @@ function adoptAll(min = 0.8) {
             <template v-if="c.llm">
               <span :title="c.llm.reason">{{ c.llm.role === 'other' ? '保持原判' : roleLabel(c.llm.role) }} <span class="muted">{{ pct(c.llm.confidence) }}</span></span>
               <button v-if="clusterDiffers(c)" class="link" @click="adoptCluster(c)">采纳</button>
-              <div class="muted reason">{{ c.llm.reason }}</div>
+              <div class="reason note-text">{{ c.llm.reason }}</div>
             </template>
             <span v-else class="muted">—</span>
           </td>
@@ -276,11 +276,11 @@ function adoptAll(min = 0.8) {
           <option v-for="[v, l] in MATTER" :key="v" :value="v">{{ l }}</option></select></td>
         <td v-if="data.llm" class="small llm-cell">
           <template v-if="h.llm">
-            {{ headLabel(h.llm.kind) }}<template v-if="h.llm.matter"> · {{ matterLabel(h.llm.matter) }}</template>
-            <template v-if="h.llm.title"> · 建议改名「{{ h.llm.title }}」</template>
+            {{ headLabel(h.llm.kind) }}<template v-if="h.llm.matter">，{{ matterLabel(h.llm.matter) }}</template>
+            <template v-if="h.llm.title">，建议改名「{{ h.llm.title }}」</template>
             <span class="muted">{{ pct(h.llm.confidence) }}</span>
             <button v-if="headDiffers(h)" class="link" @click="adoptHead(h)">采纳</button>
-            <div class="muted reason">{{ h.llm.reason }}</div>
+            <div class="reason note-text">{{ h.llm.reason }}</div>
           </template>
         </td>
       </tr>
@@ -317,7 +317,7 @@ function adoptAll(min = 0.8) {
         <label class="check"><input type="checkbox" :checked="kindOn(k)" @change="toggleKind(k, $event.target.checked)" />
           <strong>{{ k.label }}</strong></label>
         <span class="muted small">{{ k.total }} 处（<template v-for="(n, lv, i) in k.levels" :key="lv"><template v-if="i">、</template>{{ lv }} 级 {{ n }}</template>）</span>
-        <span v-if="offCount(k)" class="badge warning">{{ offCount(k) }} 处不改写</span>
+        <span v-if="offCount(k)" class="tag huang">{{ offCount(k) }} 处不改写</span>
         <span class="spacer"></span>
         <button class="link" :aria-expanded="!!open[k.kind]" @click="open[k.kind] = !open[k.kind]">{{ open[k.kind] ? '收起' : '逐条查看' }}</button>
       </div>
@@ -325,14 +325,14 @@ function adoptAll(min = 0.8) {
         <tr v-for="it in k.items.slice(0, 300)" :key="it.key" :class="{ off: !itemOn(k, it) }">
           <td class="chk"><input type="checkbox" :checked="itemOn(k, it)" :aria-label="`改写为${k.label}：${it.lines[0] || ''}`" @change="toggleItem(k, it, $event.target.checked)" /></td>
           <td class="mono small muted">{{ it.level }}</td>
-          <td><div v-for="(l, i) in it.lines" :key="i" class="sample">{{ l }}</div>
+          <td><div v-for="(l, i) in it.lines" :key="i" class="sample book-text">{{ l }}</div>
             <span v-if="it.count > it.lines.length" class="muted small">…共 {{ it.count }} 段</span></td>
           <td class="small muted mono">{{ it.doc }}</td>
           <td v-if="data.llm" class="small llm-cell">
             <template v-if="it.llm">
               <span :class="it.llm.accept ? 'ok-text' : 'warn-text'">{{ it.llm.accept ? '成立' : '不成立' }}</span> <span class="muted">{{ pct(it.llm.confidence) }}</span>
               <button v-if="itemDiffers(k, it)" class="link" @click="adoptItem(k, it)">采纳</button>
-              <div class="muted reason">{{ it.llm.reason }}</div>
+              <div class="reason note-text">{{ it.llm.reason }}</div>
             </template>
           </td>
         </tr>
@@ -345,14 +345,14 @@ function adoptAll(min = 0.8) {
       <table class="items"><tbody>
         <tr v-for="s in actionable" :key="s.key" :class="{ off: !suggOn(s) }">
           <td class="chk"><input type="checkbox" :checked="suggOn(s)" :aria-label="`执行建议：${s.text}`" @change="toggleSugg(s, $event.target.checked)" /></td>
-          <td class="tag"><span class="badge">{{ s.label }}</span></td>
-          <td class="small">{{ s.text }}<div v-for="(l, i) in s.lines" :key="i" class="sample muted">{{ l }}</div></td>
+          <td class="tagcol"><span class="tag">{{ s.label }}</span></td>
+          <td class="small">{{ s.text }}<div v-for="(l, i) in s.lines" :key="i" class="sample book-text muted">{{ l }}</div></td>
           <td class="small muted mono">{{ s.doc }}</td>
           <td v-if="data.llm" class="small llm-cell">
             <template v-if="s.llm">
               <span :class="s.llm.accept ? 'ok-text' : 'warn-text'">{{ s.llm.accept ? '建议执行' : '不建议' }}</span> <span class="muted">{{ pct(s.llm.confidence) }}</span>
               <button v-if="suggDiffers(s)" class="link" @click="adoptSugg(s)">采纳</button>
-              <div class="muted reason">{{ s.llm.reason }}</div>
+              <div class="reason note-text">{{ s.llm.reason }}</div>
             </template>
           </td>
         </tr>
@@ -367,38 +367,41 @@ function adoptAll(min = 0.8) {
 
 <style scoped>
 .bar { gap: 12px; align-items: flex-start; margin-bottom: 4px; }
-.intro { margin: 0; flex: 1; min-width: 16em; }
+.intro { margin: 0; flex: 1; min-width: 16em; max-width: 52em; }
 .llm-title { margin: 0; font-size: 15px; }
-.tag { width: 1%; white-space: nowrap; }
-.sample { font-size: 13px; line-height: 1.5; max-width: 52em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tagcol { width: 1%; white-space: nowrap; }
+.sample { font-size: 14px; line-height: 1.6; max-width: 46em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .clusters td:first-child { max-width: 0; width: 55%; }
-tr.changed td { background: var(--accent-weak); }
-.kind { border-top: 1px solid var(--border); padding: 8px 0; }
+.clusters td { vertical-align: top; }
+tr.changed td { background: var(--cover-wash); }
+.kind { border-top: 1px solid var(--rule); padding: 10px 0; }
 .items td:nth-child(3) { max-width: 0; width: 70%; }
 .chk { width: 1%; }
 tr.off td { opacity: .5; }
-tr.off td.llm-cell { opacity: 1; }
-tr.off td.chk { opacity: 1; }
-.head-tools { gap: 12px; margin-bottom: 6px; }
+tr.off td.llm-cell, tr.off td.chk { opacity: 1; }
+.head-tools { gap: 12px; margin: 10px 0 6px; }
 .head-tools input { width: min(22em, 100%); }
 .heads td.title-cell { width: 50%; white-space: nowrap; }
 .heads td { vertical-align: middle; }
-.title-input.title-input { width: calc(100% - 3.5em); min-height: 30px; padding: 2px 6px; border-color: transparent; background: transparent; }
-.title-input.title-input:hover { border-color: var(--border); background: var(--surface); }
-.title-input.title-input:focus { border-color: var(--accent); background: var(--surface); }
-tr.changed .title-input { font-weight: 600; }
+.title-input.title-input { width: calc(100% - 3.5em); min-height: 30px; padding: 2px 6px; border-color: transparent; background: transparent;
+  font-family: var(--serif); font-size: 15px; }
+.title-input.title-input:hover { border-color: var(--rule); background: var(--sheet); }
+.title-input.title-input:focus { border-color: var(--cover); background: var(--sheet); }
+tr.changed .title-input { font-weight: 700; }
 label.drop { white-space: nowrap; }
 .more { gap: 8px; align-items: center; margin-top: 8px; }
-.card-lite { border: 1px solid var(--border); border-radius: var(--radius); padding: 12px 14px; margin: 14px 0 4px; background: var(--bg-sunk); }
+/* 大模型：一道紫线标出「这是另一个声音」，不另起卡片 */
+.card-lite { border-left: 2px solid var(--zi); padding: 4px 0 4px 16px; margin: 18px 0 8px; }
 .card-lite p { margin: 6px 0; }
 .llm-cell { width: 22%; }
-.reason { font-size: 12px; line-height: 1.4; }
-.ok-text { color: var(--ok); }
-.alts { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; }
-.alt { border: 1px solid var(--border); border-radius: var(--radius); padding: 8px; display: flex; flex-direction: column; gap: 4px; }
-.alt.adopted { border-color: var(--accent); background: var(--accent-weak); }
-.alt img { width: 100%; height: 140px; object-fit: contain; background: var(--bg-sunk); border-radius: 4px; }
+.llm-cell > span:first-child { color: var(--zi); }
+.reason { font-size: 13px; line-height: 1.5; color: var(--ink-2); }
+.ok-text { color: var(--lv); }
+.alts { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 18px; }
+.alt { display: flex; flex-direction: column; gap: 6px; padding-top: 10px; border-top: 2px solid var(--rule); }
+.alt.adopted { border-top-color: var(--cover); }
+.alt img { width: 100%; height: 140px; object-fit: contain; background: var(--sheet-2); }
 .alt textarea { width: 100%; font-size: 13px; }
-.clusters .badge { margin-left: 6px; }
+.clusters .tag { margin-left: 6px; }
 .kind .row { gap: 10px; }
 </style>

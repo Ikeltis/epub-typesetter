@@ -46,10 +46,10 @@ onMounted(load)
 
 <template>
   <div class="reader">
-    <aside class="card shelf dropzone" :class="{ dragging }" aria-labelledby="shelf-title"
+    <aside class="sheet shelf dropzone" :class="{ dragging }" aria-labelledby="shelf-title"
            @dragover.prevent="dragging = true" @dragleave="onLeave" @drop.prevent="onDrop">
-      <h1 id="shelf-title" class="shelf-title">阅读器</h1>
-      <p class="muted small">直接打开一本 EPUB 来看，不做任何处理。可以把文件拖到这里。</p>
+      <h1 id="shelf-title" class="page-title">阅读器</h1>
+      <p class="muted small">直接打开一本 EPUB 来看，不体检、不改动。也可以把文件拖到这里。</p>
       <label class="btn primary open-btn" :class="{ disabled: opening }">
         <input type="file" class="sr-only" accept=".epub" :disabled="opening"
                @change="openFiles($event.target.files); $event.target.value = ''" />
@@ -67,35 +67,36 @@ onMounted(load)
       </nav>
       <p v-else class="muted small">还没有打开过书。</p>
     </aside>
-    <section class="card view" :aria-label="current()?.filename || '阅读'">
+    <section class="sheet view" :aria-label="current()?.filename || '阅读'">
       <template v-if="rid">
         <h2 class="title">{{ current()?.filename || '' }}</h2>
         <PreviewPanel :key="rid" :rid="rid" />
       </template>
       <div v-else class="empty">
-        <p>从左边打开一本 EPUB，或点列表里打开过的书。</p>
+        <p>打开一本 EPUB，或从左边挑一本看过的。</p>
       </div>
     </section>
   </div>
 </template>
 
 <style scoped>
-.reader { display: grid; grid-template-columns: 280px minmax(0, 1fr); gap: 20px; align-items: start; padding-top: 24px; }
+.reader { display: grid; grid-template-columns: 280px minmax(0, 1fr); gap: 28px; align-items: start; }
+.shelf, .view { padding: 20px 22px; }
+.shelf { border-style: dashed; }
 @media (max-width: 800px) { .reader { grid-template-columns: 1fr; padding-top: 0; } }
 .shelf { position: sticky; top: 16px; }
 @media (max-width: 800px) { .shelf { position: static; } }
-.shelf-title { font-size: 20px; margin: 0 0 4px; }
 .open-btn { width: 100%; cursor: pointer; }
 .open-btn:focus-within { box-shadow: var(--ring); }
 .open-btn.disabled { opacity: .6; pointer-events: none; }
-.view .title { font-size: 16px; margin: 0 0 10px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.view .title { font-family: var(--serif); font-size: var(--t1); margin: 0 0 10px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .list { list-style: none; padding: 0; margin: 14px -8px 0; }
-.list li { display: flex; align-items: center; gap: 6px; padding: 4px 4px 4px 10px; border-radius: var(--radius-sm); }
-.list li:hover { background: var(--bg-sunk); }
-.list li.on { background: var(--accent-weak); }
-.list li a { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); text-decoration: none; font-size: 14px; }
-.list li.on a { font-weight: 600; color: var(--accent); }
+.list li { display: flex; align-items: center; gap: 6px; padding: 4px 4px 4px 10px; border-radius: var(--r); }
+.list li:hover { background: var(--sheet-2); }
+.list li.on { background: var(--cover-wash); }
+.list li a { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); text-decoration: none; font-size: 14px; }
+.list li.on a { font-weight: 600; color: var(--cover); }
 .list li a:hover { text-decoration: underline; }
-.remove { color: var(--faint); }
-.remove:hover:not(:disabled) { color: var(--error); }
+.remove { color: var(--ink-3); }
+.remove:hover:not(:disabled) { color: var(--zhu); }
 </style>

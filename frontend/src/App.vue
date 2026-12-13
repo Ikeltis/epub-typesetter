@@ -21,10 +21,7 @@ const section = computed(() => (isSettings.value ? 'settings' : readMatch.value 
 <template>
   <a href="#main" class="skip-link" @click.prevent="$refs.main.focus()">跳到主要内容</a>
   <header class="topbar">
-    <a href="#/" class="brand" title="缮本：修书，修出一个好本子">
-      <span class="seal" aria-hidden="true">缮</span><span class="brand-name">缮本</span>
-    </a>
-    <span class="tagline">把已有的 EPUB 修成规范、好读的 EPUB&nbsp;3</span>
+    <a href="#/" class="brand" title="缮本：把已有的 EPUB 修成规范、好读的 EPUB 3">缮本</a>
     <nav class="topnav" aria-label="主导航">
       <a href="#/" :aria-current="section === 'books' ? 'page' : undefined">书库</a>
       <a href="#/read" :aria-current="section === 'read' ? 'page' : undefined">阅读器</a>

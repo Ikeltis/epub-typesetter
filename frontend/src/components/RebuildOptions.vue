@@ -79,7 +79,7 @@ function reset() {
 .caret { display: inline-block; margin-right: 4px; transition: transform .15s; }
 .caret.open { transform: rotate(90deg); }
 .panel { display: flex; flex-wrap: wrap; gap: 12px 32px; margin-top: 8px; padding: 12px 14px;
-  border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg-sunk); }
+  border: 1px solid var(--rule); border-radius: var(--r); background: var(--sheet-2); }
 .col { display: flex; flex-direction: column; gap: 5px; min-width: 260px; flex: 1; }
 .head { margin-bottom: 2px; }
 .note { margin-top: 4px; }

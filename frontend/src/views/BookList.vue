@@ -77,50 +77,46 @@ onUnmounted(() => clearTimeout(timer))
 </script>
 
 <template>
-  <div class="page-head">
-    <h1>书库</h1>
-    <p class="muted small">上传后自动体检；原件不会被修改，修复结果另存一份。</p>
-  </div>
+  <h1 class="page-title">书库</h1>
+  <p class="lede">上传的书会先做一次体检。原件留着不动，每次修出来的都是新的一份。</p>
 
-  <section class="dropzone upload" :class="{ dragging }" aria-labelledby="upload-title"
+  <section class="dropzone drop" :class="{ dragging }" aria-label="上传电子书"
            @dragover.prevent="dragging = true" @dragleave="onLeave" @drop.prevent="onDrop">
-    <div class="upload-icon" aria-hidden="true">
-      <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V4m0 0L7.5 8.5M12 4l4.5 4.5"/><path d="M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/></svg>
-    </div>
-    <div class="upload-text">
-      <h2 id="upload-title">把电子书拖到这里</h2>
-      <p class="muted small">EPUB、TXT，或 Kindle 的 MOBI、AZW、AZW3（先转成 EPUB；TXT 按「第X章」等写法识别章节；有 DRM 加密的书无法转换）</p>
-    </div>
-    <label class="btn primary upload-btn" :class="{ disabled: uploading }">
-      <input type="file" class="sr-only" :accept="UPLOAD_EXTS.join(',')" multiple
-             :disabled="uploading" @change="upload($event.target.files); $event.target.value = ''" />
-      <span v-if="uploading" class="spinner" aria-hidden="true"></span>{{ uploading ? '上传中…' : '选择文件' }}
-    </label>
+    <p class="drop-main">
+      {{ dragging ? '松手即可上传' : '把书拖到这里，或' }}
+      <label v-if="!dragging" class="btn primary sm pick" :class="{ disabled: uploading }">
+        <input type="file" class="sr-only" :accept="UPLOAD_EXTS.join(',')" multiple
+               :disabled="uploading" @change="upload($event.target.files); $event.target.value = ''" />
+        <span v-if="uploading" class="spinner" aria-hidden="true"></span>{{ uploading ? '上传中…' : '选择文件' }}
+      </label>
+    </p>
+    <p class="drop-note faint small">EPUB 和 TXT 直接处理；Kindle 的 MOBI、AZW、AZW3 先转成 EPUB，带 DRM 的转不了。TXT 按「第X章」这类写法分章。</p>
   </section>
   <p v-if="error" class="notice error" role="alert">{{ error }}</p>
 
-  <section class="card list" aria-labelledby="list-title">
-    <div class="row list-head">
-      <h2 id="list-title">我的书</h2>
-      <span v-if="books.length" class="muted small num">{{ count(books.length) }} 本 · {{ size(totalSize) }}</span>
+  <section class="shelf" aria-labelledby="shelf-title">
+    <div class="shelf-head">
+      <h2 id="shelf-title" class="section-title">我的书</h2>
+      <span v-if="books.length" class="faint num">{{ count(books.length) }} 本，共 {{ size(totalSize) }}</span>
       <span class="spacer"></span>
       <div v-if="picked.length" class="row selbar" role="status">
-        <span class="small num">已选 {{ picked.length }} 本（{{ size(pickedSize) }}）</span>
+        <span class="num">已选 {{ picked.length }} 本（{{ size(pickedSize) }}）</span>
         <button class="danger sm" :disabled="deleting" @click="removeBooks(picked)">
           <span v-if="deleting" class="spinner" aria-hidden="true"></span>{{ deleting ? '删除中…' : '删除所选' }}</button>
-        <button class="sm" :disabled="deleting" @click="toggleAll(false)">取消选择</button>
+        <button class="quiet sm" :disabled="deleting" @click="toggleAll(false)">取消选择</button>
       </div>
     </div>
-    <div v-if="!books.length" class="empty">
-      <p>还没有上传过书。</p>
-      <p class="small">把 EPUB 拖到上面的区域，或点「选择文件」。</p>
+
+    <div v-if="!books.length" class="empty sheet">
+      <p>书库还是空的。</p>
+      <p class="small">把一本 EPUB 拖到上面，体检完就能在这里打开它。</p>
     </div>
-    <div v-else class="table-wrap">
+    <div v-else class="table-wrap sheet">
       <table class="books">
         <thead><tr>
           <th class="chk"><input type="checkbox" aria-label="全选（正在处理的书除外）" :checked="allPicked"
                                  :disabled="!deletable.length || deleting" @change="toggleAll($event.target.checked)" /></th>
-          <th>书名</th><th class="col-file">文件</th><th>格式</th><th class="num">大小</th><th class="col-date">上传时间</th><th>状态</th>
+          <th>书名</th><th class="col-src">来源</th><th class="num">大小</th><th class="col-date">上传于</th><th>状态</th>
           <th><span class="sr-only">操作</span></th></tr></thead>
         <tbody>
           <tr v-for="b in books" :key="b.id" class="clickable" :class="{ picked: selected.has(b.id) }" @click="open(b.id)">
@@ -129,18 +125,16 @@ onUnmounted(() => clearTimeout(timer))
                      :aria-label="busy(b) ? `《${bookName(b)}》正在处理中，不能选` : `选中《${bookName(b)}》`"
                      @change="toggle(b, $event.target.checked)" /></td>
             <td class="title-cell">
-              <a :href="`#/book/${b.id}`" class="book-title" @click.stop>{{ b.title || '（未读到书名）' }}</a>
-              <div class="muted small">{{ b.author }}</div></td>
-            <td class="small muted col-file"><div class="fname" :title="b.filename">{{ b.filename }}</div></td>
-            <td class="small nowrap"><span class="mono">EPUB {{ b.version || '?' }}</span>
-              <div v-if="b.source_format" class="muted" :title="`由 ${b.source_format.toUpperCase()} 转换`">由 {{ b.source_format.toUpperCase() }} 转换</div></td>
+              <a :href="`#/book/${b.id}`" class="book-title book-text" :title="b.filename" @click.stop>{{ b.title || b.filename }}</a>
+              <div class="author">{{ b.author || '作者不详' }}</div></td>
+            <td class="col-src small muted nowrap">EPUB {{ b.version || '?' }}<template v-if="b.source_format"><br><span class="faint">由 {{ b.source_format.toUpperCase() }} 转换</span></template></td>
             <td class="num small">{{ size(b.size) }}</td>
-            <td class="small muted nowrap col-date num"><time :datetime="isoTime(b.created)">{{ dateTime(b.created) }}</time></td>
-            <td><StatusBadge :status="b.status" /></td>
+            <td class="col-date small muted nowrap"><time :datetime="isoTime(b.created)">{{ dateTime(b.created) }}</time></td>
+            <td class="nowrap"><StatusBadge :status="b.status" /></td>
             <td class="ops" @click.stop>
               <button class="link danger" :disabled="busy(b) || deleting"
                       :aria-label="busy(b) ? `《${bookName(b)}》正在处理中，不能删除` : `删除《${bookName(b)}》`"
-                      :title="busy(b) ? '正在处理中，不能删除' : '删除这本书'" @click="removeBooks([b])">删除</button></td>
+                      @click="removeBooks([b])">删除</button></td>
           </tr>
         </tbody>
       </table>
@@ -149,34 +143,25 @@ onUnmounted(() => clearTimeout(timer))
 </template>
 
 <style scoped>
-.upload { display: flex; align-items: center; gap: 18px; padding: 22px 24px; border-radius: var(--radius); margin-bottom: 20px; }
-.upload-icon { flex: none; display: grid; place-items: center; width: 52px; height: 52px; border-radius: 50%;
-  background: var(--accent-weak); color: var(--accent); }
-.upload-text { flex: 1; min-width: 0; }
-.upload-text h2 { margin: 0 0 2px; font-size: 17px; }
-.upload-text p { margin: 0; }
-.upload-btn { flex: none; cursor: pointer; }
-.upload-btn:focus-within { box-shadow: var(--ring); }
-.upload-btn.disabled { opacity: .6; pointer-events: none; }
-@media (max-width: 640px) {
-  .upload { flex-direction: column; text-align: center; }
-  .upload-btn { width: 100%; }
-}
+.drop { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 26px 20px; margin-bottom: 14px;
+  border-radius: var(--r); background: var(--sheet); text-align: center; }
+.drop-main { margin: 0; font-size: var(--t1); display: flex; align-items: center; gap: 12px; flex-wrap: wrap; justify-content: center; }
+.drop-note { margin: 0; max-width: 46em; }
+.pick { cursor: pointer; font-size: var(--t0); min-height: 32px; padding: 5px 14px; }
+.pick:focus-within { box-shadow: var(--ring); }
+.pick.disabled { opacity: .6; pointer-events: none; }
 
-.list { padding-bottom: 8px; }
-.list-head { margin-bottom: 8px; min-height: 34px; }
-.list-head h2 { margin: 0; }
-.selbar { gap: 8px; }
-.books td { vertical-align: middle; }
-.chk { width: 1%; padding-right: 0; }
-.title-cell { min-width: 13em; }
-.book-title { color: var(--text); font-weight: 600; text-decoration: none; }
-.book-title:hover { color: var(--accent); text-decoration: underline; }
-.fname { max-width: 22em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.nowrap { white-space: nowrap; }
-.ops { width: 1%; text-align: right; white-space: nowrap; }
-tr.picked td { background: var(--accent-weak); }
-tr.picked:hover td { background: var(--accent-weak); }
-@media (max-width: 1000px) { .col-file { display: none; } }
-@media (max-width: 700px) { .col-date { display: none; } }
+.shelf { margin-top: 36px; }
+.shelf-head { display: flex; align-items: baseline; gap: 14px; margin-bottom: 10px; min-height: 30px; flex-wrap: wrap; }
+.shelf-head .section-title { margin: 0; }
+.selbar { gap: 8px; font-size: 13px; }
+.books td { vertical-align: middle; padding-top: 12px; padding-bottom: 12px; }
+.books tr:last-child td { border-bottom: none; }
+.chk { width: 1%; padding-left: 16px; padding-right: 4px; }
+.book-title { font-size: var(--t1); font-weight: 600; color: var(--ink); text-decoration: none; line-height: 1.4; }
+.book-title:hover { color: var(--cover); }
+.author { color: var(--ink-2); font-size: 13px; margin-top: 1px; }
+.ops { width: 1%; text-align: right; padding-right: 16px; }
+tr.picked td, tr.picked:hover td { background: var(--cover-wash); }
+@media (max-width: 760px) { .col-date, .col-src { display: none; } }
 </style>

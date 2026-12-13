@@ -87,7 +87,7 @@ const NOTE = '直接打开书里的章节文件渲染，和阅读器看到的一
 .help summary { list-style: none; padding: 2px 6px; }
 .help summary::-webkit-details-marker { display: none; }
 .help[open] p { position: absolute; right: 0; top: 100%; z-index: 5; width: 280px; margin: 4px 0 0; padding: 10px 12px;
-  background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-sm); box-shadow: var(--shadow-lg); }
+  background: var(--sheet); border: 1px solid var(--rule); border-radius: var(--r); box-shadow: 0 10px 30px rgb(19 25 37 / .2); }
 .panes { display: flex; gap: 20px; overflow-x: auto; padding-bottom: 6px; }
 .panes > * { flex: 0 1 auto; }
 .panes:not(.two) > * { margin: 0 auto; }

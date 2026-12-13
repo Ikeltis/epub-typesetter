@@ -120,7 +120,7 @@ async function unwaive(wid) {
     <span class="badge warning">警告 {{ report.summary.warning }}</span>
     <span class="badge">提示 {{ report.summary.info }}</span>
     <span class="badge waived">已豁免 {{ report.summary.waived }}</span>
-    <span class="muted small">可自动修复 {{ report.summary.auto_fixable }}</span>
+    <span class="faint small">能自动修 {{ report.summary.auto_fixable }}</span>
     </div>
     <span class="spacer"></span>
     <div class="seg" role="group" aria-label="分组方式">
@@ -141,7 +141,7 @@ async function unwaive(wid) {
         <span v-else class="badge" :class="g.sev">{{ SEV[g.sev] }}</span>
         <code>{{ g.rule }}</code>
         <strong class="rtitle">{{ g.first.title || g.first.message }}</strong>
-        <span class="muted small">{{ g.list.length > 1 ? `${g.list.length} 个文件 · ` : '' }}共 {{ g.hits }} 处</span>
+        <span class="muted small">{{ g.list.length > 1 ? `${g.list.length} 个文件，` : '' }}共 {{ g.hits }} 处</span>
         <span class="spacer"></span>
         <span class="badge fix" :class="g.first.fix_level">{{ FIX[g.first.fix_level] || g.first.fix_level }}</span>
       </div>
@@ -237,7 +237,7 @@ async function unwaive(wid) {
   </details>
 
   <div v-if="dlg" class="overlay" @click.self="closeDialog" @keydown.esc="closeDialog">
-    <form class="card dialog" role="dialog" aria-modal="true" aria-labelledby="waive-title" @submit.prevent="saveWaiver" @keydown.tab="trapTab">
+    <form class="dialog" role="dialog" aria-modal="true" aria-labelledby="waive-title" @submit.prevent="saveWaiver" @keydown.tab="trapTab">
       <h2 id="waive-title">忽略此问题</h2>
       <p class="small"><code>{{ dlg.issue.rule_id }}</code> {{ dlg.issue.message }}</p>
       <p class="small muted mono">{{ dlg.issue.file || '（全书）' }}</p>
@@ -263,28 +263,31 @@ async function unwaive(wid) {
 </template>
 
 <style scoped>
-.bar { flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
-.tallies { gap: 6px; }
-.issue { padding: 12px 14px; margin: 10px 0; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); }
-.issue .row { gap: 8px; }
-.issue.waived { opacity: .6; }
-.issue > p { margin: 4px 0; }
-.hint { font-size: 14px; padding: 2px 0 2px 10px; border-left: 3px solid var(--accent); }
-.badge.waived { background: var(--info-weak); color: var(--muted); }
-.badge.fix.auto { background: var(--ok-weak); color: var(--ok); }
-.badge.fix.suggest { background: var(--warning-weak); color: var(--warning); }
-.badge.fix.llm { background: var(--llm-weak); color: var(--llm); }
+.bar { flex-wrap: wrap; gap: 10px 14px; margin-bottom: 6px; padding-bottom: 12px; border-bottom: 1px solid var(--rule); }
+.tallies { gap: 14px; }
+.issue { padding: 18px 0; border-bottom: 1px solid var(--rule); }
+.issue:last-of-type { border-bottom: none; }
+.issue .row { gap: 10px; }
+.issue.waived { opacity: .55; }
+.issue > p { margin: 8px 0; }
+.rtitle { font-weight: 650; font-size: 15px; }
+.badge.waived { color: var(--ink-3); }
+.badge.fix { padding: 0 7px; border-radius: 3px; background: var(--sheet-2); }
+.badge.fix::before { display: none; }
+.badge.fix.auto { background: var(--lv-wash); color: var(--lv); }
+.badge.fix.suggest { background: var(--huang-wash); color: var(--huang); }
+.badge.fix.llm { background: var(--zi-wash); color: var(--zi); }
 .hits { border-top: none; padding: 4px 0; }
-tr.waived td { color: var(--muted); }
+tr.waived td { color: var(--ink-3); }
 .loc { width: 1%; white-space: nowrap; }
 .act { width: 1%; white-space: nowrap; text-align: right; }
-.rtitle { font-weight: 600; }
-.files { margin-top: 6px; }
-.files > tbody > tr > td { padding: 6px 8px; }
+.files { margin-top: 8px; }
+.files > tbody > tr > td { padding: 7px 8px; }
+.files > tbody > tr > td:first-child { padding-left: 0; }
 .files tr:last-child > td { border-bottom: none; }
-.fname { width: 1%; white-space: nowrap; }
-.hitrow > td { background: var(--bg); padding: 4px 8px 8px; }
-.hitrow table td { padding: 4px 8px; }
+.fname { width: 1%; white-space: nowrap; color: var(--ink-2); }
+.hitrow > td { background: var(--sheet-2); padding: 4px 10px 8px; }
+.hitrow table td { padding: 5px 8px; }
 .dialog fieldset { display: flex; flex-direction: column; gap: 6px; }
 .dialog legend { margin-bottom: 4px; }
 .reason-label { display: flex; flex-direction: column; gap: 4px; }

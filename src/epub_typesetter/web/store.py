@@ -41,10 +41,12 @@ class Meta:
     created: float
     status: str = 'queued'        # queued / auditing / ready / fixing / thinking / fixed / error
     message: str = ''
-    title: str = ''
+    title: str = ''               # 生效的书名：用户改过就是改后的（custom_title），否则是原书的
     author: str = ''
     version: str = ''
     source_format: str = ''       # 上传的是 Kindle 格式或 TXT 时：mobi / azw / azw3 / txt（体检前先转成 original.epub）
+    original_title: str = ''      # 原书的 dc:title（体检时记下）
+    custom_title: str = ''        # 用户改的书名；空 = 用原书名。生成时写进 OPF 与 NCX
     updated: float = field(default_factory=time.time)
 
 

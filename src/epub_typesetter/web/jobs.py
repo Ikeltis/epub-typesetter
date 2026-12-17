@@ -112,7 +112,8 @@ def audit(pid: str) -> None:
     store.update(pid, status='auditing', message='')
     book = Book.load(store.path(pid, 'original.epub'))
     info = _book_info(book)
-    store.update(pid, title=info['title'], author=info['author'], version=info['version'])
+    store.update(pid, title=store.load_meta(pid).custom_title or info['title'], original_title=info['title'],
+                 author=info['author'], version=info['version'])
     issues = _original_issues(pid, book)
     msgs = epubcheck.run(store.path(pid, 'original.epub'), locale=EPUBCHECK_LOCALE)
     store.write_json(pid, 'audit.json', {'book': info, 'issues': issues,
@@ -152,6 +153,9 @@ def fix(pid: str, mode: str = 'basic') -> None:
     store.update(pid, status='fixing', message='')
     original = open(store.path(pid, 'original.epub'), 'rb').read()
     book = Book.load(original)
+    custom_title = store.load_meta(pid).custom_title
+    if custom_title:
+        book.set_title(custom_title)          # 先改书名：重建生成的导航、NCX 都取 dc:title
     ws = load_waivers(pid)
     decisions = board.load(store.path(pid, 'decisions.json'))
     opts = opt.clean(store.read_json(pid, 'options.json'))
@@ -208,7 +212,7 @@ def fix(pid: str, mode: str = 'basic') -> None:
         'text_ok': result['text']['equal'], 'text': result['text']['summary'],
         'issues': result['after']['total'], 'files': result.get('rebuild', {}).get('files'),
         'notes': result.get('rebuild', {}).get('notes'),
-        'options': opt.changed(opts) if mode == 'rebuild' else []})
+        'options': opt.changed(opts) if mode == 'rebuild' else [], 'custom_title': custom_title})
     store.write_json(pid, 'fix.json', result)
     store.update(pid, status='fixed')
 

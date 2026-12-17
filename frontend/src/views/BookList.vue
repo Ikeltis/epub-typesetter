@@ -1,5 +1,5 @@
 <script setup>
-import { ref, computed, onMounted, onUnmounted } from 'vue'
+import { ref, computed, nextTick, onMounted, onUnmounted } from 'vue'
 import { api, BUSY, UPLOAD_EXTS } from '../api.js'
 import StatusBadge from '../components/StatusBadge.vue'
 import { size, dateTime, isoTime, count } from '../format.js'
@@ -72,6 +72,31 @@ async function removeBooks(list) {
   if (failed.length) error.value = `有 ${failed.length} 本没删掉：${failed.join('；')}`
 }
 
+// ---- 改书名：就地编辑；存在 custom_title，下次「生成」时写进书里（元数据与目录）。留空 = 恢复原书名 ----
+const editing = ref('')            // 正在改名的书 id
+const draft = ref('')
+const saving = ref(false)
+const titleInput = ref(null)
+const originalTitle = (b) => b.original_title || (b.custom_title ? '' : b.title)
+async function startEdit(b) {
+  editing.value = b.id
+  draft.value = b.title || ''
+  await nextTick()
+  const el = Array.isArray(titleInput.value) ? titleInput.value[0] : titleInput.value
+  el?.focus(); el?.select()
+}
+async function saveTitle(b) {
+  if (saving.value) return
+  saving.value = true
+  try {
+    const m = await api.saveTitle(b.id, draft.value)
+    Object.assign(b, m)
+    editing.value = ''
+    error.value = ''
+  } catch (e) { error.value = `《${bookName(b)}》的书名没有保存：${e.message}` }
+  saving.value = false
+}
+
 onMounted(load)
 onUnmounted(() => clearTimeout(timer))
 </script>
@@ -125,13 +150,27 @@ onUnmounted(() => clearTimeout(timer))
                      :aria-label="busy(b) ? `《${bookName(b)}》正在处理中，不能选` : `选中《${bookName(b)}》`"
                      @change="toggle(b, $event.target.checked)" /></td>
             <td class="title-cell">
-              <a :href="`#/book/${b.id}`" class="book-title book-text" :title="b.filename" @click.stop>{{ b.title || b.filename }}</a>
+              <form v-if="editing === b.id" class="title-edit" @click.stop @submit.prevent="saveTitle(b)">
+                <input ref="titleInput" v-model="draft" class="book-text" maxlength="200" :aria-label="`《${bookName(b)}》的新书名`"
+                       :placeholder="originalTitle(b) ? `留空恢复原书名：${originalTitle(b)}` : '书名'"
+                       @keydown.esc.prevent="editing = ''" />
+                <button class="primary sm" type="submit" :disabled="saving">保存</button>
+                <button class="quiet sm" type="button" @click="editing = ''">取消</button>
+              </form>
+              <template v-else>
+                <a :href="`#/book/${b.id}`" class="book-title book-text" :title="b.filename" @click.stop>{{ b.title || b.filename }}</a>
+                <span v-if="b.custom_title" class="tag renamed small"
+                      :title="`原书名：${originalTitle(b) || '（无）'}。新书名在下次生成时写进书里`">已改名</span>
+              </template>
               <div class="author">{{ b.author || '作者不详' }}</div></td>
             <td class="col-src small muted nowrap">EPUB {{ b.version || '?' }}<template v-if="b.source_format"><br><span class="faint">由 {{ b.source_format.toUpperCase() }} 转换</span></template></td>
             <td class="num small">{{ size(b.size) }}</td>
             <td class="col-date small muted nowrap"><time :datetime="isoTime(b.created)">{{ dateTime(b.created) }}</time></td>
             <td class="nowrap"><StatusBadge :status="b.status" /></td>
-            <td class="ops" @click.stop>
+            <td class="ops nowrap" @click.stop>
+              <button class="link" :disabled="busy(b) || deleting || editing === b.id"
+                      :aria-label="busy(b) ? `《${bookName(b)}》正在处理中，不能改名` : `修改《${bookName(b)}》的书名`"
+                      @click="startEdit(b)">改名</button>
               <button class="link danger" :disabled="busy(b) || deleting"
                       :aria-label="busy(b) ? `《${bookName(b)}》正在处理中，不能删除` : `删除《${bookName(b)}》`"
                       @click="removeBooks([b])">删除</button></td>
@@ -160,6 +199,10 @@ onUnmounted(() => clearTimeout(timer))
 .chk { width: 1%; padding-left: 16px; padding-right: 4px; }
 .book-title { font-size: var(--t1); font-weight: 600; color: var(--ink); text-decoration: none; line-height: 1.4; }
 .book-title:hover { color: var(--cover); }
+.title-edit { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.title-edit input { flex: 1 1 16em; min-width: 0; font-size: var(--t1); font-weight: 600; }
+.renamed { margin-left: 6px; vertical-align: 2px; cursor: help; }
+.ops .link + .link { margin-left: 12px; }
 .author { color: var(--ink-2); font-size: 13px; margin-top: 1px; }
 .ops { width: 1%; text-align: right; padding-right: 16px; }
 tr.picked td, tr.picked:hover td { background: var(--cover-wash); }

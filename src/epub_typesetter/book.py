@@ -235,6 +235,34 @@ class Book:
         _meta(md, 'dcterms:modified', now_utc())
         self.mark_dirty(self.opf_path)
 
+    def set_title(self, title: str) -> None:
+        """改书名：OPF 的第一个 dc:title（没有就新建），连带 NCX 的 docTitle。
+        原书名的排序键（file-as、calibre:title_sort）对不上新书名，一并删掉。"""
+        md = self.opf.find('opf:metadata', NS)
+        el = md.find('dc:title', NS)
+        if el is None:
+            el = etree.Element('{%s}title' % NS['dc'])
+            md.insert(0, el)
+        for child in list(el):
+            el.remove(child)
+        el.text = title
+        tid = el.get('id')
+        for m in list(md.iterfind('opf:meta', NS)):
+            if (tid and m.get('refines') == '#' + tid and m.get('property') == 'file-as') \
+                    or m.get('name') == 'calibre:title_sort':
+                md.remove(m)
+        for k in [k for k in el.attrib if k.endswith('file-as')]:   # EPUB 2 的 opf:file-as 属性
+            del el.attrib[k]
+        self.mark_dirty(self.opf_path)
+        from .nav import ncx_path
+        p = ncx_path(self)
+        if p and p in self.files:
+            root = self.tree(p).getroot()
+            text = root.find('ncx:docTitle/ncx:text', NS)
+            if text is not None:
+                text.text = title
+                self.mark_dirty(p)
+
     def mark_dirty(self, path: str) -> None:
         self._dirty.add(path)
 

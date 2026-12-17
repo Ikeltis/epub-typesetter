@@ -109,6 +109,23 @@ def run_fix(pid: str, mode: str = 'basic'):
     return {'ok': True}
 
 
+class TitleIn(BaseModel):
+    title: str
+
+
+@app.put('/api/books/{pid}/title')
+def put_title(pid: str, body: TitleIn):
+    """改书名；空字符串或与原书名相同 = 恢复原书名。下次「生成」时写进书里。"""
+    _idle_or_409(pid)
+    title = ' '.join(body.title.split())
+    if len(title) > 200:
+        raise HTTPException(400, '书名太长（最多 200 字）')
+    original = ((store.read_json(pid, 'audit.json') or {}).get('book') or {}).get('title', '')
+    if title == original:
+        title = ''
+    return asdict(store.update(pid, custom_title=title, title=title or original, original_title=original))
+
+
 class WaiverIn(BaseModel):
     rule: str
     reason: str

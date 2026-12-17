@@ -800,3 +800,19 @@ def test_letter_style_runs_without_container():
     assert '信封是用羊皮纸做的' not in ''.join(boxes)                       # 框外的叙述不进框
     css = out.files['OEBPS/styles/typesetter.css'].decode()
     assert '.letter{ margin-top:1.2em; margin-bottom:1.2em; }' in css         # 不覆盖 blockquote 的左缩进
+
+
+def test_board_sample_locations():
+    """确认板的样例标出所在章节（章 › 节），第一个标题之前的标「书前」，便于回书里核对。"""
+    from epub_typesetter import board
+    c1 = XHTML11.format(title='第一章', body='<p>卷首语一段。</p><h1>第一章</h1><h2>第一节</h2><p>正文一。</p>')
+    b = Book.load(make_epub({'OEBPS/Text/c1.xhtml': c1}))
+    rep = optimize(b)
+    blocks = rep.analysis.blocks
+    where = dict(zip((x.text for x in blocks), board.locations(blocks, rep.rebuild.head_kind)))
+    assert where['卷首语一段。'] == board.FRONT
+    assert where['正文一。'] == '第一章 › 第一节' and where['第一节'] == '第一章'
+    assert where['正文二。'] == '第二章'
+    built = board.build(rep.analysis, rep.rebuild.head_kind)
+    body = next(c for c in built['clusters'] if c['body'])
+    assert {s['text']: s['where'] for s in body['samples']}['正文一。'] == '第一章 › 第一节'

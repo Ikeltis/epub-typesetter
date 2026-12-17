@@ -111,9 +111,35 @@ def _role_of(b, head_kind: dict) -> str:
     return b.role
 
 
+FRONT = '书前（第一个标题之前）'
+
+
+def locations(blocks: list, head_kind: dict) -> list[str]:
+    """每块在书中的位置，供确认板核对样例：所在章（没有章时为部）› 节 › 小节……（最多三层）。
+    按标题层级维护一个栈：部、章最高，其余按语义层级；标题自己的位置只取它的上级。
+    章号、章名两块合并的标题按合并后的文字算一次。"""
+    out, stack = [], []                       # stack: [(层级, 文字)]，层级越小越高
+
+    def here() -> str:
+        names = [t for r, t in stack if not (r == -2 and any(r2 == -1 for r2, _ in stack))]   # 有章就不写部
+        return ' › '.join(names[-3:]) or FRONT
+    for b in blocks:
+        if b.role != 'heading' or 0 <= b.merged < b.idx:
+            out.append(here())
+            continue
+        kind = head_kind.get(b.idx)
+        rank = -2 if kind == 'part' else -1 if kind == 'chapter' else max(b.level, 1)
+        while stack and stack[-1][0] >= rank:
+            stack.pop()
+        out.append(here())
+        stack.append((rank, ' '.join(heading_text(blocks, b).split())[:30]))
+    return out
+
+
 def build(an: Analysis, head_kind: dict, decisions: dict | None = None) -> dict:
     decisions = decisions or empty()
     blocks = an.blocks
+    where = locations(blocks, head_kind)
 
     # 1) 段落样式簇：只收用户能整组改角色的块
     groups: dict[str, list] = defaultdict(list)
@@ -133,7 +159,8 @@ def build(an: Analysis, head_kind: dict, decisions: dict | None = None) -> dict:
             'key': key, 'style': ' · '.join(style), 'count': len(bs), 'body': key == body_key,
             'role': roles.most_common(1)[0][0], 'roles': dict(roles),
             'decided': decisions['clusters'].get(key),
-            'samples': [{'text': b.text[:80], 'doc': b.doc.rsplit('/', 1)[-1]} for b in bs[:MAX_SAMPLES]],
+            'samples': [{'text': b.text[:80], 'doc': b.doc.rsplit('/', 1)[-1], 'where': where[b.idx]}
+                        for b in bs[:MAX_SAMPLES]],
         })
     # 正文簇最先，其余按数量；只有一两段的杂簇放后面
     clusters.sort(key=lambda c: (not c['body'], -c['count']))
@@ -157,6 +184,7 @@ def build(an: Analysis, head_kind: dict, decisions: dict | None = None) -> dict:
                 'key': info['key'], 'level': info.get('level', 'B'), 'accepted': not info.get('rejected'),
                 'decided': decisions['items'].get(info['key']),
                 'doc': (bs[0].doc if bs else info.get('doc', '')).rsplit('/', 1)[-1],
+                'where': where[bs[0].idx] if bs else '',
                 'lines': [b.text[:60] for b in bs[:4]] if bs else info.get('lines', []),   # 被拒绝的已还原，用存下的样例
                 'count': len(bs) or info.get('count', 0),
             })
@@ -170,7 +198,8 @@ def build(an: Analysis, head_kind: dict, decisions: dict | None = None) -> dict:
         kind = 's-' + sg['kind']
         sugg.append({
             'key': sg.get('key'), 'kind': kind, 'label': KIND_LABELS.get(kind, sg['kind']), 'text': sg['text'],
-            'doc': sg['doc'].rsplit('/', 1)[-1], 'actionable': sg.get('actionable', False),
+            'doc': sg['doc'].rsplit('/', 1)[-1], 'where': where[sg['blocks'][0]] if sg.get('blocks') else '',
+            'actionable': sg.get('actionable', False),
             'applied': bool(sg.get('applied')),
             'decided': decisions['items'].get(sg.get('key')) if sg.get('key') else None,
             'lines': [blocks[i].text[:60] for i in sg.get('blocks', [])[:4]],

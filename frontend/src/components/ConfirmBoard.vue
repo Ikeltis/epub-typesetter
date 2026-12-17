@@ -223,7 +223,9 @@ function adoptAll(min = 0.8) {
       <thead><tr><th>样例</th><th>原样式</th><th class="num">段数</th><th>角色</th><th v-if="data.llm">大模型</th></tr></thead>
       <tbody>
         <tr v-for="c in clusters" :key="c.key" :class="{ changed: c.key in d.clusters }">
-          <td><div v-for="(s, i) in c.samples" :key="i" class="sample book-text">{{ s.text }}</div></td>
+          <td><div v-for="(s, i) in c.samples" :key="i" class="sample-row">
+            <span class="sample book-text">{{ s.text }}</span>
+            <span v-if="s.where" class="where small muted" :title="`${s.where}（文件 ${s.doc}）`">{{ s.where }}</span></div></td>
           <td class="small muted">{{ c.style }}<span v-if="c.body" class="tag lv">正文主流</span></td>
           <td class="num">{{ c.count }}</td>
           <td>
@@ -327,7 +329,7 @@ function adoptAll(min = 0.8) {
           <td class="mono small muted">{{ it.level }}</td>
           <td><div v-for="(l, i) in it.lines" :key="i" class="sample book-text">{{ l }}</div>
             <span v-if="it.count > it.lines.length" class="muted small">…共 {{ it.count }} 段</span></td>
-          <td class="small muted mono">{{ it.doc }}</td>
+          <td class="small muted where-col" :title="`文件 ${it.doc}`">{{ it.where || it.doc }}</td>
           <td v-if="data.llm" class="small llm-cell">
             <template v-if="it.llm">
               <span :class="it.llm.accept ? 'ok-text' : 'warn-text'">{{ it.llm.accept ? '成立' : '不成立' }}</span> <span class="muted">{{ pct(it.llm.confidence) }}</span>
@@ -347,7 +349,7 @@ function adoptAll(min = 0.8) {
           <td class="chk"><input type="checkbox" :checked="suggOn(s)" :aria-label="`执行建议：${s.text}`" @change="toggleSugg(s, $event.target.checked)" /></td>
           <td class="tagcol"><span class="tag">{{ s.label }}</span></td>
           <td class="small">{{ s.text }}<div v-for="(l, i) in s.lines" :key="i" class="sample book-text muted">{{ l }}</div></td>
-          <td class="small muted mono">{{ s.doc }}</td>
+          <td class="small muted where-col" :title="`文件 ${s.doc}`">{{ s.where || s.doc }}</td>
           <td v-if="data.llm" class="small llm-cell">
             <template v-if="s.llm">
               <span :class="s.llm.accept ? 'ok-text' : 'warn-text'">{{ s.llm.accept ? '建议执行' : '不建议' }}</span> <span class="muted">{{ pct(s.llm.confidence) }}</span>
@@ -370,6 +372,10 @@ function adoptAll(min = 0.8) {
 .intro { margin: 0; flex: 1; min-width: 16em; max-width: 52em; }
 .llm-title { margin: 0; font-size: 15px; }
 .tagcol { width: 1%; white-space: nowrap; }
+.sample-row { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
+.sample-row .sample { flex: 0 1 auto; min-width: 0; }
+.where { flex: 0 0 auto; max-width: 16em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.where-col { max-width: 16em; overflow-wrap: anywhere; }
 .sample { font-size: 14px; line-height: 1.6; max-width: 46em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .clusters td:first-child { max-width: 0; width: 55%; }
 .clusters td { vertical-align: top; }

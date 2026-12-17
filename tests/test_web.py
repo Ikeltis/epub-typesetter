@@ -176,3 +176,32 @@ def test_reader_open_view_delete(client):
     assert client.delete(f'/api/reader/{rid}').status_code == 204
     assert client.get(f'/api/reader/{rid}/spine').status_code == 404
     assert client.get('/api/reader/notanid/spine').status_code == 404
+
+
+def _titles(data: bytes) -> tuple[str, str | None]:
+    """输出书的 dc:title 与 NCX docTitle（没有 NCX 时为 None）。"""
+    from epub_typesetter.book import NS, Book
+    from epub_typesetter.nav import ncx_path
+    book = Book.load(data)
+    p = ncx_path(book)
+    ncx = book.tree(p).getroot().findtext('ncx:docTitle/ncx:text', namespaces=NS) if p else None
+    return book.opf.findtext('opf:metadata/dc:title', namespaces=NS), ncx
+
+
+def test_edit_title(client):
+    pid = client.post('/api/books', files={'file': ('测试书.epub', make_epub(), 'application/epub+zip')}).json()['id']
+    wait(client, pid)
+    r = client.put(f'/api/books/{pid}/title', json={'title': '  新的\n书名 '})
+    assert r.status_code == 200 and r.json()['title'] == '新的 书名' and r.json()['custom_title'] == '新的 书名'
+    assert client.put(f'/api/books/{pid}/title', json={'title': '长' * 201}).status_code == 400
+    for mode in ('basic', 'rebuild'):
+        assert client.post(f'/api/books/{pid}/fix?mode={mode}').status_code == 202
+        d = wait(client, pid, done=('fixed', 'error'))
+        assert d['meta']['status'] == 'fixed', d['meta']['message']
+        assert d['versions'][0]['custom_title'] == '新的 书名'
+        title, ncx = _titles(client.get(f'/api/books/{pid}/download').content)
+        assert title == '新的 书名' and ncx in (None, '新的 书名'), (mode, title, ncx)
+    # 填回原书名 = 恢复
+    r = client.put(f'/api/books/{pid}/title', json={'title': '测试书'}).json()
+    assert r['title'] == '测试书' and r['custom_title'] == '' and r['original_title'] == '测试书'
+    assert client.put(f'/api/books/{pid}/title', json={'title': ''}).json()['title'] == '测试书'

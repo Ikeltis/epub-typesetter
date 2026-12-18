@@ -24,6 +24,7 @@ export const api = {
   },
   fix: (id, mode = 'basic') => request('POST', `/api/books/${id}/fix?mode=${mode}`),
   remove: (id) => request('DELETE', `/api/books/${id}`),
+  removeVersion: (id, n) => request('DELETE', `/api/books/${id}/versions/${n}`),
   addWaiver: (id, waiver) => request('POST', `/api/books/${id}/waivers`, waiver),
   board: (id) => request('GET', `/api/books/${id}/board`),
   optionsSchema: () => request('GET', '/api/options'),

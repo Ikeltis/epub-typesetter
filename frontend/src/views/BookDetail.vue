@@ -124,9 +124,20 @@ async function remove() {
     location.hash = '#/'
   } catch (e) { error.value = `删除失败：${e.message}` }
 }
+// 删掉一个版本；删的是最新版时，当前成品退回剩下的最新一版（原件不在版本里，删不了）
+async function removeVersion(v, i) {
+  const prev = versions.value[1]
+  const what = i !== 0 ? '' : prev ? `\n这是最新版本，删掉后退回版本 ${prev.n}。` : '\n删掉后这本书就没有生成过的版本了，原件还在。'
+  if (!confirm(`删除版本 ${v.n}？删除后无法恢复。${what}`)) return
+  try {
+    await api.removeVersion(props.id, v.n)
+    delete open.value[v.n]
+    await load()
+  } catch (e) { error.value = `删除失败：${e.message}` }
+}
 const busyText = computed(() => {
   const st = meta.value?.status
-  return st === 'fixing' ? '正在修复并重新校验，较大的书需要几十秒…'
+  return st === 'fixing' ? (meta.value.message || '正在修复并重新校验，较大的书需要几十秒…')
     : st === 'thinking' ? (meta.value.message || '大模型分析中…')
     : st === 'converting' ? `正在把 ${meta.value.source_format?.toUpperCase()} 转换为 EPUB…` : '正在体检（含 epubcheck 校验）…'
 })
@@ -293,6 +304,7 @@ onUnmounted(() => { clearTimeout(timer); window.removeEventListener('hashchange'
                     <td class="small muted nowrap num"><time :datetime="isoTime(v.created)">{{ when(v.created) }}</time></td>
                     <td class="act"><button class="link" :aria-expanded="!!open[v.n]" @click="open[v.n] = !open[v.n]">详情</button>
                       <button class="link" @click="preview('v' + v.n)">预览</button>
+                      <button class="link" :disabled="busy" :aria-label="`删除版本 ${v.n}`" @click="removeVersion(v, i)">删除</button>
                       <a class="btn sm" :class="{ primary: i === 0 }" :href="api.downloadUrl(id, 'v' + v.n)" download :aria-label="`下载版本 ${v.n}`">下载</a></td>
                   </tr>
                   <tr v-if="open[v.n]" class="detail"><td></td><td colspan="3" class="small muted">
@@ -331,6 +343,7 @@ onUnmounted(() => { clearTimeout(timer); window.removeEventListener('hashchange'
       <section class="sheet pane" v-if="fix" v-show="tab === 'changes'" aria-labelledby="pane-changes">
         <h2 id="pane-changes" class="pane-title">修改记录</h2>
         <p class="pane-sub">最新版本里，程序按规则自动改了哪些地方。</p>
+        <p v-if="fix.legacy" class="notice">版本 {{ versions[0]?.n }} 是旧版软件生成的，没存当时的修改记录。这里列的是之后删掉的那个版本的，仅供参考；重新生成一次就准了。</p>
         <ChangeLog :changes="fix.changes" :rules="rules" />
         <template v-if="!fix.text.equal">
           <h3 class="section-title">正文文字有出入的地方</h3>
@@ -352,6 +365,7 @@ onUnmounted(() => { clearTimeout(timer); window.removeEventListener('hashchange'
       <section class="sheet pane" v-if="fix?.rebuild" v-show="tab === 'rebuild'" aria-labelledby="pane-rebuild">
         <h2 id="pane-rebuild" class="pane-title">重建详情</h2>
         <p class="pane-sub">程序认出的内容类型，和重建时删掉的内容。书里的目录页由阅读器导航代替，广告、引流和注释区的小标题也不再需要。</p>
+        <p v-if="fix.legacy" class="notice">版本 {{ versions[0]?.n }} 是旧版软件生成的，没存当时的重建详情。这里是之后删掉的那个版本的，仅供参考；重新生成一次就准了。</p>
         <template v-if="fix.rebuild.structures?.length">
           <h3 class="section-title">按模板改写的结构</h3>
           <p class="small muted">A 级：原书已标明，只换结构；B 级：按规范里的识别信号自动改写。</p>

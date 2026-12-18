@@ -214,7 +214,27 @@ def fix(pid: str, mode: str = 'basic') -> None:
         'notes': result.get('rebuild', {}).get('notes'),
         'options': opt.changed(opts) if mode == 'rebuild' else [], 'custom_title': custom_title})
     store.write_json(pid, 'fix.json', result)
+    store.save_version_report(pid, result['version'])
     store.update(pid, status='fixed')
+
+
+def restore_report(pid: str) -> None:
+    """删掉最新版、退回到旧版软件生成的版本（没存当时的报告）：问题清单和 EPUBCheck 按这一版重算；
+    修改记录、文字核对、重建详情没法还原，沿用被删那版的，标上 legacy 提示用户。"""
+    f = store.read_json(pid, 'fix.json') or {}
+    v = store.versions(pid)[0]
+    p = store.path(pid, 'fixed.epub')
+    book = Book.load(p)
+    ws = load_waivers(pid, renames=True)
+    f.update({'after': _issues_report(engine.audit(book, waivers=ws), book, ws),
+              'epubcheck': _epubcheck_report(epubcheck.run(p, locale=EPUBCHECK_LOCALE)),
+              'size': os.path.getsize(p), 'version': v['n'], 'mode': v.get('mode', f.get('mode')), 'legacy': True})
+    if v.get('mode') != 'rebuild':
+        f.pop('rebuild', None)
+    f.pop('decisions_changed', None)
+    store.write_json(pid, 'fix.json', f)
+    store.save_version_report(pid, v['n'])
+    store.update(pid, status='fixed', message='')
 
 
 def decision_stats(pid: str, decisions: dict) -> dict:

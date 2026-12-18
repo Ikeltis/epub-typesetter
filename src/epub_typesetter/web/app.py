@@ -408,6 +408,21 @@ def download(pid: str, which: str = 'fixed'):
                         headers={'Content-Disposition': f"attachment; filename*=UTF-8''{quote(name)}"})
 
 
+@app.delete('/api/books/{pid}/versions/{n}', status_code=204)
+def delete_version(pid: str, n: int):
+    """删掉一个生成的版本（原件不在版本里，删不了）。删的是最新版时，当前成品退回上一版。"""
+    meta = _meta_or_404(pid)
+    if meta.status in jobs.BUSY:
+        raise HTTPException(409, '这本书正在处理中')
+    try:
+        how = store.delete_version(pid, n)
+    except KeyError:
+        raise HTTPException(404, f'没有版本 {n}') from None
+    if how == 'legacy':
+        store.update(pid, status='fixing', message='已退回上一版，正在按它重算问题清单和 EPUBCheck…')
+        jobs.submit(jobs.restore_report, pid)
+
+
 @app.delete('/api/books/{pid}', status_code=204)
 def delete_book(pid: str):
     meta = _meta_or_404(pid)

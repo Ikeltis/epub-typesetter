@@ -31,6 +31,12 @@ const right = ref(props.want || (props.versions[0] ? 'v' + props.versions[0].n :
 const left = ref('original')
 watch(() => props.want, (w) => { if (w) right.value = w })
 watch(() => props.versions[0]?.n, (n, old) => { if (n && right.value === (old ? 'v' + old : 'original')) right.value = 'v' + n })
+// 正在看的版本被删了：改看最新版本（没有就看原件）
+watch(options, (opts) => {
+  const ok = (v) => opts.some((o) => o.value === v)
+  if (!ok(right.value)) right.value = opts[0].value
+  if (!ok(left.value)) left.value = 'original'
+})
 
 const vh = ref(window.innerHeight)
 const onResize = () => { vh.value = window.innerHeight }

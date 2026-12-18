@@ -134,6 +134,51 @@ def test_versions_kept_and_downloadable(client):
     assert [v['n'] for v in client.get(f'/api/books/{pid}').json()['versions']] == [7, 6, 5, 4, 3]
 
 
+def test_delete_version(client):
+    """删旧版只删那一份；删最新版，当前成品与报告退回上一版；全删光回到未生成状态；版本号不重复用。"""
+    import os
+    from epub_typesetter.web import store
+    pid = client.post('/api/books', files={'file': ('测试书.epub', make_epub(), 'application/epub+zip')}).json()['id']
+    wait(client, pid)
+    for mode in ('basic', 'rebuild', 'basic'):
+        client.post(f'/api/books/{pid}/fix?mode={mode}')
+        wait(client, pid, done=('fixed', 'error'))
+    assert client.delete(f'/api/books/{pid}/versions/9').status_code == 404
+    assert client.delete(f'/api/books/{pid}/versions/1').status_code == 204      # 旧版
+    d = client.get(f'/api/books/{pid}').json()
+    assert [v['n'] for v in d['versions']] == [3, 2] and d['fix']['version'] == 3
+    assert client.delete(f'/api/books/{pid}/versions/3').status_code == 204      # 最新版：退回版本 2
+    d = client.get(f'/api/books/{pid}').json()
+    assert [v['n'] for v in d['versions']] == [2] and d['fix']['version'] == 2 and d['fix']['mode'] == 'rebuild'
+    assert 'rebuild' in d['fix'] and d['meta']['status'] == 'fixed' and not d['fix'].get('legacy')
+    v2 = open(os.path.join(store.path(pid, 'versions'), 'v2.epub'), 'rb').read()
+    assert open(store.path(pid, 'fixed.epub'), 'rb').read() == v2
+    client.post(f'/api/books/{pid}/fix?mode=basic')                              # 号接着往上：不重复用 3
+    wait(client, pid, done=('fixed', 'error'))
+    assert [v['n'] for v in client.get(f'/api/books/{pid}').json()['versions']] == [4, 2]
+    for n in (4, 2):
+        assert client.delete(f'/api/books/{pid}/versions/{n}').status_code == 204
+    d = client.get(f'/api/books/{pid}').json()
+    assert d['versions'] == [] and d['fix'] is None and d['meta']['status'] == 'ready'
+    assert not os.path.exists(store.path(pid, 'fixed.epub')) and os.path.exists(store.path(pid, 'original.epub'))
+
+
+def test_delete_latest_back_to_legacy_version(client):
+    """退回的那版是旧版软件生成的（没存报告）：后台按这一版重算问题清单和 EPUBCheck，标 legacy。"""
+    import os
+    from epub_typesetter.web import store
+    pid = client.post('/api/books', files={'file': ('测试书.epub', make_epub(), 'application/epub+zip')}).json()['id']
+    wait(client, pid)
+    for mode in ('basic', 'basic'):
+        client.post(f'/api/books/{pid}/fix?mode={mode}')
+        wait(client, pid, done=('fixed', 'error'))
+    os.remove(os.path.join(store.path(pid, 'versions'), 'v1.fix.json'))
+    assert client.delete(f'/api/books/{pid}/versions/2').status_code == 204
+    d = wait(client, pid, done=('fixed', 'error'))
+    assert d['meta']['status'] == 'fixed' and d['fix']['version'] == 1 and d['fix']['legacy']
+    assert os.path.exists(os.path.join(store.path(pid, 'versions'), 'v1.fix.json'))
+
+
 def test_preview_spine_and_files(client):
     pid = client.post('/api/books', files={'file': ('测试书.epub', make_epub(), 'application/epub+zip')}).json()['id']
     wait(client, pid)

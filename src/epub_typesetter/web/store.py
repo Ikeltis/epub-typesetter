@@ -5,6 +5,7 @@
                    source.<ext>    上传的 Kindle 或 TXT 原文件（mobi / azw / azw3 / txt，永不修改）
                    fixed.epub      最近一次生成的结果
                    versions/vN.epub、vN.json   每次生成各留一份（最近 5 份）与摘要
+                   versions/vN.fix.json、vN.renames.json  该版的修复报告与改名链（删掉最新版时退回上一版用）
                    audit.json      体检报告
                    fix.json        修复报告
                    waivers.json    按书豁免（guide/07 §7 格式）
@@ -47,6 +48,7 @@ class Meta:
     source_format: str = ''       # 上传的是 Kindle 格式或 TXT 时：mobi / azw / azw3 / txt（体检前先转成 original.epub）
     original_title: str = ''      # 原书的 dc:title（体检时记下）
     custom_title: str = ''        # 用户改的书名；空 = 用原书名。生成时写进 OPF 与 NCX
+    last_version: int = 0         # 用过的最大版本号：删掉最新版后再生成，也不重复用同一个号
     updated: float = field(default_factory=time.time)
 
 
@@ -141,21 +143,83 @@ def versions(pid: str) -> list[dict]:
     return sorted(out, key=lambda v: -v['n'])
 
 
+def _remove_version_files(d: str, n: int) -> None:
+    for ext in ('epub', 'json', 'fix.json', 'renames.json'):
+        try:
+            os.remove(os.path.join(d, f'v{n}.{ext}'))
+        except FileNotFoundError:
+            pass
+
+
+def _snapshot_latest(pid: str) -> None:
+    """把当前的修复报告、改名链存到它所属的版本旁边（旧版软件生成的版本没存，补上）。"""
+    d = path(pid, 'versions')
+    fix = read_json(pid, 'fix.json')
+    if not fix or not fix.get('version'):
+        return
+    n = fix['version']
+    if os.path.exists(os.path.join(d, f'v{n}.epub')) and not os.path.exists(os.path.join(d, f'v{n}.fix.json')):
+        shutil.copyfile(path(pid, 'fix.json'), os.path.join(d, f'v{n}.fix.json'))
+        if os.path.exists(path(pid, 'fixed.renames.json')):
+            shutil.copyfile(path(pid, 'fixed.renames.json'), os.path.join(d, f'v{n}.renames.json'))
+
+
 def add_version(pid: str, data: bytes, summary: dict) -> int:
     """存一份新版本，返回版本号；超过 MAX_VERSIONS 时删最旧的。"""
     d = path(pid, 'versions')
     os.makedirs(d, exist_ok=True)
+    _snapshot_latest(pid)                      # 此时 fix.json 还是上一版的
     old = versions(pid)
-    n = (old[0]['n'] + 1) if old else 1
+    n = max([v['n'] for v in old] + [load_meta(pid).last_version]) + 1
+    update(pid, last_version=n)
     with open(os.path.join(d, f'v{n}.epub'), 'wb') as f:
         f.write(data)
     summary = {**summary, 'n': n, 'created': time.time(), 'size': len(data)}
     with open(os.path.join(d, f'v{n}.json'), 'w', encoding='utf-8') as f:
         json.dump(summary, f, ensure_ascii=False)
     for v in old[MAX_VERSIONS - 1:]:
-        for ext in ('epub', 'json'):
+        _remove_version_files(d, v['n'])
+    return n
+
+
+def save_version_report(pid: str, n: int) -> None:
+    """生成完成后：把这一版的修复报告、改名链随版本存一份。"""
+    d = path(pid, 'versions')
+    shutil.copyfile(path(pid, 'fix.json'), os.path.join(d, f'v{n}.fix.json'))
+    if os.path.exists(path(pid, 'fixed.renames.json')):
+        shutil.copyfile(path(pid, 'fixed.renames.json'), os.path.join(d, f'v{n}.renames.json'))
+
+
+def delete_version(pid: str, n: int) -> str:
+    """删掉第 n 版。删的是最新版时，当前成品（fixed.epub、fix.json、改名链）退回到剩下的最新一版；
+    全删光了就回到没生成过的状态。返回 'old'（删的是旧版）、'restored'（已退回上一版）、
+    'legacy'（退回的那版是旧版软件生成的、没存报告，需要重算报告）、'none'（一个版本也不剩）。"""
+    d = path(pid, 'versions')
+    vs = versions(pid)
+    if n not in [v['n'] for v in vs]:
+        raise KeyError(n)
+    _snapshot_latest(pid)
+    _remove_version_files(d, n)
+    if n != vs[0]['n']:
+        return 'old'
+    rest = versions(pid)
+    if not rest:
+        for name in ('fixed.epub', 'fix.json', 'fixed.renames.json'):
             try:
-                os.remove(os.path.join(d, f'v{v["n"]}.{ext}'))
+                os.remove(path(pid, name))
             except FileNotFoundError:
                 pass
-    return n
+        update(pid, status='ready')
+        return 'none'
+    m = rest[0]['n']
+    tmp = path(pid, 'fixed.epub.tmp')
+    shutil.copyfile(os.path.join(d, f'v{m}.epub'), tmp)
+    os.replace(tmp, path(pid, 'fixed.epub'))
+    report = os.path.join(d, f'v{m}.fix.json')
+    if not os.path.exists(report):
+        return 'legacy'
+    shutil.copyfile(report, path(pid, 'fix.json'))
+    renames = os.path.join(d, f'v{m}.renames.json')
+    if os.path.exists(renames):
+        shutil.copyfile(renames, path(pid, 'fixed.renames.json'))
+    return 'restored'

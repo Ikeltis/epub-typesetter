@@ -39,6 +39,11 @@ const busy = computed(() => meta.value && BUSY.has(meta.value.status))
 const autoCount = computed(() => audit.value?.issues.summary?.auto_fixable ?? 0)
 const versions = computed(() => data.value?.versions || [])
 const sum = computed(() => data.value?.summary)
+// 确认板只看确认板本身在不在：版本删光、或只剩「仅规范修复」的版本时，上次重建的判断和已存的决定都还在
+const hasBoard = computed(() => !!sum.value?.board)
+// 各页有没有内容：删掉版本后当前页没内容了（如版本删光后的修改记录），回到概况
+const tabOk = (t) => t === 'board' ? hasBoard.value : t === 'changes' ? !!fix.value : t === 'rebuild' ? !!fix.value?.rebuild : true
+watch(data, () => { if (tab.value && !tabOk(tab.value)) tab.value = 'overview' })
 const mode = ref('rebuild')
 const open = ref({})
 const viewOriginal = ref(false)
@@ -102,7 +107,7 @@ async function load() {
   try {
     data.value = await api.book(props.id)
     error.value = ''
-    if (!tab.value && data.value.audit) tab.value = data.value.fix?.rebuild ? 'board' : 'overview'
+    if (!tab.value && data.value.audit) tab.value = data.value.summary?.board ? 'board' : 'overview'
   } catch (e) { error.value = e.message }
   clearTimeout(timer)
   if (busy.value) timer = setTimeout(load, 1500)
@@ -197,7 +202,7 @@ onUnmounted(() => { clearTimeout(timer); window.removeEventListener('hashchange'
 
       <nav v-if="audit" class="sidenav" aria-label="这本书的各部分">
         <button :aria-current="tab === 'overview' ? 'page' : undefined" @click="openTab('overview')">概况</button>
-        <button v-if="fix?.rebuild" :aria-current="tab === 'board' ? 'page' : undefined" @click="openTab('board')">
+        <button v-if="hasBoard" :aria-current="tab === 'board' ? 'page' : undefined" @click="openTab('board')">
           <span>确认板<span v-if="needRegen" class="pending" title="有决定还没生成进书里"><span class="sr-only">（有决定还没生成进书里）</span></span></span></button>
         <button :aria-current="tab === 'issues' ? 'page' : undefined" @click="openTab('issues')">问题清单<span class="count num" :title="fix ? `最新版本剩余问题（原书 ${audit.issues.total}）` : '原书的问题'">{{ latestIssues }}</span></button>
         <button v-if="fix" :aria-current="tab === 'changes' ? 'page' : undefined" @click="openTab('changes')">修改记录<span class="count num">{{ fix.changes.length }}</span></button>
@@ -324,7 +329,7 @@ onUnmounted(() => { clearTimeout(timer); window.removeEventListener('hashchange'
         </ol>
       </section>
 
-      <section class="sheet pane" v-if="fix?.rebuild" v-show="tab === 'board'" aria-labelledby="pane-board">
+      <section class="sheet pane" v-if="hasBoard" v-show="tab === 'board'" aria-labelledby="pane-board">
         <h2 id="pane-board" class="pane-title">确认板</h2>
         <ConfirmBoard ref="board" :pid="id" :busy="busy" :stamp="meta.updated" @rebuild="runFix('rebuild', true)" @started="load" />
       </section>

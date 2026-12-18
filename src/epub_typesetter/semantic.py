@@ -79,6 +79,7 @@ class Block:
     ordinal_first: bool = True                          # 合并后先输出哪一块：章号块在前
     indent: float = 0                                   # 段首空格缩进的字宽（规范修复删掉的也算）
     gap_before: bool = False                            # 前面紧挨着被跳过的空段（诗节、场景分隔的线索）
+    space_before: float = 0                             # 原书样式表里与上一块的间距（em，上块段后与本块段前取大）
     unit: int = -1                                      # 成组结构的编号（诗、信、列表…），见 Analysis.units
     part: str = ''                                      # 组内角色：title / line / salutation / signature …
     attrs: dict = field(default_factory=dict)           # 组内补充信息（缩进级、序号、悬挂宽度…）
@@ -269,6 +270,38 @@ def _visual(el, classes) -> tuple[int, bool, str]:
 
 # ---------- 块提取 ----------
 
+_LEN = re.compile(r'^(-?[\d.]+)(em|rem|px|pt)?$')
+
+
+def _length_em(v: str) -> float:
+    """CSS 长度折成 em（px 按 16、pt 按 12 折；百分比随页宽、不可比，当 0）。"""
+    m = _LEN.match(v.strip())
+    if not m:
+        return 0
+    try:
+        x = float(m.group(1))
+    except ValueError:
+        return 0
+    if not m.group(2):
+        return 0
+    return x / {'em': 1, 'rem': 1, 'px': 16, 'pt': 12}[m.group(2)]
+
+
+def _block_margins(st: dict, vertical: bool) -> tuple[float, float]:
+    """块方向上的（段前, 段后）外边距，单位 em。竖排的段前在右、段后在左。"""
+    parts = (st.get('margin') or '').split()
+    full = (parts * 4)[:4] if len(parts) == 1 else \
+        (parts * 2)[:4] if len(parts) == 2 else (parts + parts[1:2])[:4] if len(parts) == 3 else parts[:4]
+    top, right, bottom, left = full if len(full) == 4 else ('0',) * 4
+    if vertical:
+        before = st.get('margin-block-start') or st.get('margin-right') or right
+        after = st.get('margin-block-end') or st.get('margin-left') or left
+    else:
+        before = st.get('margin-block-start') or st.get('margin-top') or top
+        after = st.get('margin-block-end') or st.get('margin-bottom') or bottom
+    return max(_length_em(before), 0), max(_length_em(after), 0)
+
+
 def _is_block(el) -> bool:
     return isinstance(el.tag, str) and el.tag in BLOCK_TAGS
 
@@ -309,6 +342,8 @@ def _background_as_img(book: Book, doc: str, body) -> None:
 
 def extract_blocks(book: Book) -> list[Block]:
     classes = class_styles(book)
+    vertical = is_vertical(book)
+    removed_gap = book.removed_gap
     blocks: list[Block] = []
     for it in book.spine_items():
         if it.media_type != 'application/xhtml+xml' or it.path not in book.files or 'nav' in it.properties:
@@ -321,11 +356,14 @@ def extract_blocks(book: Book) -> list[Block]:
         # 链接可能指向文件本身（body/html 上的 id），它们归属文件的第一块
         pending: list[str] = [x for x in (root.get('id'), body.get('id')) if x]
         gap = [False]
+        after = [0.0]                                  # 上一块的段后外边距（同一文件内）
 
         def walk(el):
             for ch in el:
                 if not isinstance(ch.tag, str):
                     continue
+                if ch in removed_gap:                  # 前面原有空段，被规范修复删了
+                    gap[0] = True
                 if _is_block(ch) and (ch.tag in ATOMIC or not (ch.tag in CONTAINERS and _has_block_child(ch))
                                       and not _has_block_child(ch)):
                     text = squash(''.join(ch.itertext()))
@@ -343,8 +381,11 @@ def extract_blocks(book: Book) -> list[Block]:
                         pending.extend(ids)       # 空块（如 <p id=x/>）当锚点用
                         gap[0] = True
                         continue
+                    mb, ma = _block_margins(_style_of(ch, classes), vertical)
                     blocks.append(Block(len(blocks), it.path, ch, text, pending + ids, size, bold, align,
-                                        indent=_indent_of(book, ch), gap_before=gap[0]))
+                                        indent=_indent_of(book, ch), gap_before=gap[0],
+                                        space_before=max(mb, after[0])))
+                    after[0] = ma
                     if src_title:
                         blocks[-1].attrs['src_title'] = src_title
                         if has_media:            # 重建时文字写进图片 alt，正文里看不到：不按文字核对
@@ -368,6 +409,7 @@ def extract_blocks(book: Book) -> list[Block]:
                         size, bold, align = _visual(ch, classes)
                         blocks.append(Block(len(blocks), it.path, ch, text, pending + ids, size, bold, align))
                         pending.clear()
+                        after[0] = 0
         walk(body)
     return blocks
 

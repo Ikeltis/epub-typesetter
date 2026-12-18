@@ -208,6 +208,11 @@ class EmptyParagraphs(Rule):
                 if _keep_empty(p, i.file, refs) or p in keep:
                     kept += 1
                     continue
+                nxt = p.getnext()
+                while nxt is not None and not isinstance(nxt.tag, str):
+                    nxt = nxt.getnext()
+                if nxt is not None:
+                    book.removed_gap.add(nxt)          # 记下空行位置（连串空段逐个传到最后一个之后）
                 _remove_keep_tail(p)
                 removed += 1
             if removed:

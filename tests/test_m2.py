@@ -816,3 +816,33 @@ def test_board_sample_locations():
     built = board.build(rep.analysis, rep.rebuild.head_kind)
     body = next(c for c in built['clusters'] if c['body'])
     assert {s['text']: s['where'] for s in body['samples']}['正文一。'] == '第一章 › 第一节'
+
+
+def _gap_book(css: str, body: str) -> str:
+    opf = OPF2.replace('<item id="cover-img"',
+                       '<item id="css" href="Styles/s.css" media-type="text/css"/><item id="cover-img"')
+    chap = ('<?xml version="1.0" encoding="utf-8"?><html xmlns="http://www.w3.org/1999/xhtml"><head><title>c</title>'
+            '<link rel="stylesheet" href="../Styles/s.css"/></head><body>' + body + '</body></html>')
+    b = Book.load(make_epub({'OEBPS/content.opf': opf, 'OEBPS/Styles/s.css': css, 'OEBPS/Text/c1.xhtml': chap}))
+    optimize(b)
+    out = Book.load(b.to_bytes())
+    return next(out.files[p].decode() for p in out.files
+                if p.endswith('.xhtml') and '正文甲' in out.files[p].decode('utf-8', 'ignore'))
+
+
+def test_meaningful_gap_kept():
+    """推荐序：署名（右对齐，段后 2em）与正文之间、正文与文末日期（段前 1.5em）之间，原书空着一行，照留 p.gap；
+    原书的空段（规范修复会删）也记下位置，照留。正文段与段之间不加。"""
+    css = '.sig { text-align: right; margin: 0 0 2em; } .date { text-align: right; margin: 1.5em 0 0; } p { margin: 0; }'
+    doc = _gap_book(css, '<h1>推荐序一</h1><p class="sig">张三<br/>某医院主任医师</p><p>正文甲。</p>'
+                         + '<p>正文正文。</p>' * 5 + '<p>　</p><p>空行后的正文。</p><p class="date">2018年8月</p>')
+    assert re.search(r'<p class="gap">正文甲', doc), doc
+    assert re.search(r'<p class="gap">空行后的正文', doc), doc
+    assert re.search(r'<p class="align-right gap">2018年8月', doc), doc
+    assert doc.count('gap') == 3
+
+
+def test_routine_spacing_not_gap():
+    """原书每段都靠 margin 空一行（段距分段）：是全书惯用段距，不当有意的空行。"""
+    doc = _gap_book('p { margin: 0; } .p { margin: 1em 0; }', '<h1>第一章</h1>' + '<p class="p">正文甲。</p>' * 6)
+    assert 'gap' not in doc, doc

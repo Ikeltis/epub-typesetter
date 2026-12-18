@@ -353,6 +353,33 @@ def _resolve_soft(dst: etree._Element) -> None:
             setattr(e, a, new or None)
 
 
+GAP_ROLES = ('para', 'right', 'center')   # 只在普通段落、右对齐行、居中行之间保留空行；标题、引文、图表自带间距
+GAP_EM = 1.0                              # 原书段间距不小于一个字高，才算「空一行」
+GAP_ROUTINE = 0.2                         # 正文段与段之间有两成以上这样空着：是全书惯用的段距，不是有意的空行
+
+
+def _gap_signals(blocks) -> set[str]:
+    """全书正文段落之间「空一行」的两种来源（'blank' 空段、'css' 样式表段距）里，哪些是零星出现、有意为之的。
+    原书每段都空一行的（空段分段、margin 分段）不算——那是段距，重建按主题统一。"""
+    pairs = [b for a, b in zip(blocks, blocks[1:]) if a.doc == b.doc and a.role == b.role == 'para']
+    if not pairs:
+        return {'blank', 'css'}
+    out = set()
+    if sum(b.gap_before for b in pairs) <= GAP_ROUTINE * len(pairs):
+        out.add('blank')
+    if sum(b.space_before >= GAP_EM for b in pairs) <= GAP_ROUTINE * len(pairs):
+        out.add('css')
+    return out
+
+
+def _has_gap(prev, b, signals: set[str]) -> bool:
+    """b 与紧挨着的上一块之间原书空了一行（如推荐序的作者署名与正文之间、文末落款日期之前）。"""
+    if b.role not in GAP_ROLES or prev.role not in GAP_ROLES or prev.unit >= 0 or b.unit >= 0:
+        return False
+    return 'blank' in signals and b.gap_before or \
+        'css' in signals and b.doc == prev.doc and b.space_before >= GAP_EM
+
+
 class Rebuilder:
     def __init__(self, book: Book, an: Analysis, theme: str = 'default', extra_css: str = '',
                  style: dict | None = None):
@@ -387,6 +414,7 @@ class Rebuilder:
         # 用户在确认板上采纳的图片描述（04 4.11.2.6）：原 img 元素 → alt
         self.alt_for = {id(img): an.alt_text[k] for k, _, img, _ in figure_images(book, an.blocks)
                         if k in an.alt_text} if an.alt_text else {}
+        self.gap_signals = _gap_signals(an.blocks)       # 原书哪种「空一行」是有意的（不是全书惯用的段距）
 
     # ---------- 1. 分章 ----------
 
@@ -1340,6 +1368,8 @@ class Rebuilder:
             if b.role == 'heading' and b.attrs.get('src_title') and not ''.join(e.itertext()).strip():
                 self._title_from_attr(e, b.attrs.get('title') or b.attrs['src_title'])
             moved = self._title_images_out(e) if b.role == 'heading' else []
+            if i and _has_gap(blocks[i - 1], b, self.gap_signals):   # 原书这里空了一行：照留（p.gap）
+                e.set('class', ' '.join(filter(None, [e.get('class'), 'gap'])))
             self._anchors(b, e)
             out.append(e)
             out.extend(moved)                         # 标题里的题图：放在标题下方，单独居中
